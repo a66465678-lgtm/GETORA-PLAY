@@ -65,6 +65,19 @@ private val NeonBrush = Brush.horizontalGradient(
     listOf(Color(0xFF7540FF), Color(0xFFB05CFF), Color(0xFF713BFF))
 )
 
+
+data class StoreApp(
+    val packageName: String = "",
+    val name: String = "",
+    val description: String = "",
+    val iconUrl: String = "",
+    val apkUrl: String = "",
+    val latestVersionName: String = "",
+    val latestVersionCode: Long = 0L,
+    val releaseNotes: String = "",
+    val isPublished: Boolean = false
+)
+
 data class UserProfile(
     val name: String = "",
     val surname: String = "",
@@ -843,21 +856,59 @@ fun StoreScreen(
     var page by remember { mutableStateOf("home") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var searchText by remember { mutableStateOf("") }
-    var selectedApp by remember { mutableStateOf(false) }
+    var selectedApp by remember { mutableStateOf<StoreApp?>(null) }
     var showSignOutDialog by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = selectedApp || page != "home") {
-        if (selectedApp) {
-            selectedApp = false
+    var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(true) }
+    var appsError by remember { mutableStateOf("") }
+
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    DisposableEffect(user.uid) {
+        val registration = db.collection("apps")
+            .whereEqualTo("isPublished", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    appsError = error.localizedMessage ?: "Не удалось загрузить каталог."
+                    loadingApps = false
+                } else {
+                    appsError = ""
+                    apps = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                        val packageName = doc.getString("packageName").orEmpty()
+                        val name = doc.getString("name").orEmpty()
+                        if (packageName.isBlank() || name.isBlank()) {
+                            null
+                        } else {
+                            StoreApp(
+                                packageName = packageName,
+                                name = name,
+                                description = doc.getString("description").orEmpty(),
+                                iconUrl = doc.getString("iconUrl").orEmpty(),
+                                apkUrl = doc.getString("apkUrl").orEmpty(),
+                                latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                                latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                                releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                                isPublished = doc.getBoolean("isPublished") ?: false
+                            )
+                        }
+                    }.sortedBy { it.name.lowercase() }
+                    loadingApps = false
+                }
+            }
+
+        onDispose { registration.remove() }
+    }
+
+    BackHandler(enabled = selectedApp != null || page != "home") {
+        if (selectedApp != null) {
+            selectedApp = null
         } else {
             page = "home"
         }
     }
 
-    Surface(
-        Modifier.fillMaxSize(),
-        color = Background
-    ) {
+    Surface(Modifier.fillMaxSize(), color = Background) {
         when {
             page == "account" -> {
                 AccountScreen(
@@ -876,8 +927,11 @@ fun StoreScreen(
                 DeveloperCabinetScreen(onBack = { page = "home" })
             }
 
-            selectedApp -> {
-                AppDetailsScreen(onBack = { selectedApp = false })
+            selectedApp != null -> {
+                AppDetailsScreen(
+                    app = selectedApp!!,
+                    onBack = { selectedApp = null }
+                )
             }
 
             else -> {
@@ -886,7 +940,10 @@ fun StoreScreen(
                     onTabSelected = { selectedTab = it },
                     searchText = searchText,
                     onSearchChange = { searchText = it },
-                    onAppClick = { selectedApp = true },
+                    apps = apps,
+                    loadingApps = loadingApps,
+                    appsError = appsError,
+                    onAppClick = { selectedApp = it },
                     profile = profile,
                     onLibrary = { page = "library" },
                     onDeveloper = { page = "developer" },
@@ -899,31 +956,19 @@ fun StoreScreen(
 
     if (showSignOutDialog) {
         AlertDialog(
-            onDismissRequest = {
-                showSignOutDialog = false
-            },
-            title = {
-                Text("Выйти из аккаунта?")
-            },
-            text = {
-                Text("Ты действительно хочешь выйти из своего аккаунта?")
-            },
+            onDismissRequest = { showSignOutDialog = false },
+            title = { Text("Выйти из аккаунта?") },
+            text = { Text("Ты действительно хочешь выйти из своего аккаунта?") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showSignOutDialog = false
                         onSignOut()
                     }
-                ) {
-                    Text("Подтвердить", color = BrightPurple)
-                }
+                ) { Text("Подтвердить", color = BrightPurple) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSignOutDialog = false
-                    }
-                ) {
+                TextButton(onClick = { showSignOutDialog = false }) {
                     Text("Отменить", color = SecondaryText)
                 }
             },
@@ -940,7 +985,10 @@ fun StoreHomeScreen(
     onTabSelected: (Int) -> Unit,
     searchText: String,
     onSearchChange: (String) -> Unit,
-    onAppClick: () -> Unit,
+    apps: List<StoreApp>,
+    loadingApps: Boolean,
+    appsError: String,
+    onAppClick: (StoreApp) -> Unit,
     profile: UserProfile,
     onLibrary: () -> Unit,
     onDeveloper: () -> Unit,
@@ -955,7 +1003,6 @@ fun StoreHomeScreen(
                 .padding(horizontal = 18.dp)
         ) {
             Spacer(Modifier.height(22.dp))
-
             Text(
                 "GETORA PLAY",
                 color = MainText,
@@ -966,57 +1013,90 @@ fun StoreHomeScreen(
             Spacer(Modifier.height(20.dp))
             SearchField(searchText, onSearchChange)
             Spacer(Modifier.height(16.dp))
-
             StoreTabs(selectedTab, onTabSelected)
             Spacer(Modifier.height(20.dp))
 
             when (selectedTab) {
                 0 -> {
-                    val matches = searchText.isBlank() ||
-                            "novyra".contains(searchText, true) ||
-                            "общение и звонки".contains(searchText, true) ||
-                            "мессенджер".contains(searchText, true)
-
-                    if (matches) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("1", color = SecondaryText, fontSize = 14.sp)
-                            Spacer(Modifier.width(14.dp))
-
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onAppClick() }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                    when {
+                        loadingApps -> {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 65.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                NovyraIcon(54)
-                                Spacer(Modifier.width(13.dp))
+                                CircularProgressIndicator(color = BrightPurple)
+                            }
+                        }
 
-                                Column {
-                                    Text(
-                                        "NOVYRA",
-                                        color = MainText,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        "Общение и звонки",
-                                        color = SecondaryText,
-                                        fontSize = 13.sp
-                                    )
+                        appsError.isNotBlank() -> {
+                            EmptyState("Ошибка загрузки каталога: $appsError")
+                        }
+
+                        else -> {
+                            val filteredApps = apps.filter { app ->
+                                searchText.isBlank() ||
+                                    app.name.contains(searchText, ignoreCase = true) ||
+                                    app.description.contains(searchText, ignoreCase = true) ||
+                                    app.packageName.contains(searchText, ignoreCase = true)
+                            }
+
+                            if (filteredApps.isEmpty()) {
+                                EmptyState(
+                                    if (searchText.isBlank()) "Пока нет опубликованных приложений"
+                                    else "Ничего не найдено"
+                                )
+                            } else {
+                                Text(
+                                    "${filteredApps.size} приложений",
+                                    color = SecondaryText,
+                                    fontSize = 13.sp
+                                )
+                                Spacer(Modifier.height(10.dp))
+
+                                filteredApps.forEachIndexed { index, app ->
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable { onAppClick(app) }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${index + 1}",
+                                            color = SecondaryText,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.width(27.dp)
+                                        )
+                                        StoreAppIcon(app, 58)
+                                        Spacer(Modifier.width(13.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                app.name,
+                                                color = MainText,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                app.description.ifBlank { app.packageName },
+                                                color = SecondaryText,
+                                                fontSize = 12.sp,
+                                                maxLines = 2
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.Default.ChevronRight,
+                                            contentDescription = "Открыть",
+                                            tint = SecondaryText
+                                        )
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        EmptyState("Ничего не найдено")
                     }
                 }
 
-                1 -> EmptyState("Пока нет игр")
+                1 -> EmptyState("Пока нет опубликованных игр")
             }
         }
 
@@ -1028,6 +1108,34 @@ fun StoreHomeScreen(
             isDeveloper = isDeveloper,
             onAccount = onAccount
         )
+    }
+}
+
+@Composable
+fun StoreAppIcon(app: StoreApp, size: Int) {
+    if (app.iconUrl.isNotBlank()) {
+        Image(
+            painter = rememberAsyncImagePainter(app.iconUrl),
+            contentDescription = app.name,
+            modifier = Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else if (app.packageName == "com.example.novyra") {
+        NovyraIcon(size)
+    } else {
+        Box(
+            Modifier.size(size.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(SurfaceColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Android,
+                contentDescription = app.name,
+                tint = BrightPurple,
+                modifier = Modifier.size((size * 0.58f).dp)
+            )
+        }
     }
 }
 
@@ -2333,11 +2441,10 @@ fun ProfileTextField(
 // ----------------------------------------------------
 
 @Composable
-fun AppDetailsScreen(onBack: () -> Unit) {
-    var showDownloadMessage by remember {
-        mutableStateOf(false)
-    }
-
+fun AppDetailsScreen(
+    app: StoreApp,
+    onBack: () -> Unit
+) {
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -2347,16 +2454,12 @@ fun AppDetailsScreen(onBack: () -> Unit) {
             Modifier.padding(top = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Назад", tint = MainText)
+            }
+            Spacer(Modifier.width(8.dp))
             Text(
-                "‹",
-                color = MainText,
-                fontSize = 35.sp,
-                modifier = Modifier.clickable { onBack() }
-            )
-
-            Spacer(Modifier.width(14.dp))
-            Text(
-                "NOVYRA",
+                app.name,
                 color = MainText,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -2364,39 +2467,38 @@ fun AppDetailsScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(28.dp))
-
         Row(verticalAlignment = Alignment.CenterVertically) {
-            NovyraIcon(82)
+            StoreAppIcon(app, 82)
             Spacer(Modifier.width(18.dp))
-
             Column {
                 Text(
-                    "NOVYRA",
+                    app.name,
                     color = MainText,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Общение и звонки",
+                    if (app.latestVersionName.isNotBlank()) "Версия ${app.latestVersionName}"
+                    else app.packageName,
                     color = SecondaryText,
-                    fontSize = 14.sp
+                    fontSize = 13.sp
                 )
             }
         }
 
         Spacer(Modifier.height(25.dp))
-
         Button(
-            onClick = { showDownloadMessage = true },
+            onClick = {
+                // APK-загрузка будет подключена отдельным этапом.
+            },
             modifier = Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Purple
-            ),
-            shape = RoundedCornerShape(12.dp)
+            colors = ButtonDefaults.buttonColors(containerColor = Purple),
+            shape = RoundedCornerShape(12.dp),
+            enabled = app.apkUrl.isNotBlank()
         ) {
             Text(
-                "Скачать",
+                if (app.apkUrl.isNotBlank()) "Скачать" else "Файл пока не добавлен",
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
@@ -2404,78 +2506,25 @@ fun AppDetailsScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(30.dp))
-        Text(
-            "Описание",
-            color = MainText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("Описание", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Text(
-            "Описание приложения появится здесь.",
+            app.description.ifBlank { "Описание пока не добавлено." },
             color = SecondaryText,
             fontSize = 14.sp
         )
 
-        Spacer(Modifier.height(28.dp))
-        Text(
-            "Скриншоты",
-            color = MainText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
+        if (app.releaseNotes.isNotBlank()) {
+            Spacer(Modifier.height(24.dp))
+            Text("Что нового", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(app.releaseNotes, color = SecondaryText, fontSize = 14.sp)
+        }
 
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Скриншоты появятся здесь.",
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            "Комментарии",
-            color = MainText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Пока нет комментариев.",
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
-    }
-
-    if (showDownloadMessage) {
-        AlertDialog(
-            onDismissRequest = {
-                showDownloadMessage = false
-            },
-            title = {
-                Text("Скачивание")
-            },
-            text = {
-                Text(
-                    "Файл NOVYRA пока не подключён. " +
-                            "Добавим APK и загрузку на следующем этапе."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDownloadMessage = false
-                    }
-                ) {
-                    Text("Понятно")
-                }
-            },
-            containerColor = SurfaceColor,
-            titleContentColor = MainText,
-            textContentColor = SecondaryText
-        )
+        Spacer(Modifier.height(24.dp))
+        Text("Идентификатор приложения", color = MainText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(app.packageName, color = SecondaryText, fontSize = 13.sp)
     }
 }
 
