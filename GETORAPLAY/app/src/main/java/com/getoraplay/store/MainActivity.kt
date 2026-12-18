@@ -1,6 +1,11 @@
 
 package com.getoraplay.store
 
+import android.app.DownloadManager
+import android.content.Intent
+import android.os.Environment
+import android.provider.Settings
+import kotlinx.coroutines.delay
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Context
@@ -2807,7 +2812,8 @@ fun ProfileTextField(
 }
 
 // ----------------------------------------------------
-// СТРАНИЦА ПРИЛОЖЕНИЯ NOVYRA
+// ----------------------------------------------------
+// СТРАНИЦА ПРИЛОЖЕНИЯ И ВСТРОЕННАЯ ЗАГРУЗКА APK
 // ----------------------------------------------------
 
 @Composable
@@ -2815,7 +2821,107 @@ fun AppDetailsScreen(
     app: StoreApp,
     onBack: () -> Unit
 ) {
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    var downloadId by remember(app.packageName) { mutableStateOf<Long?>(null) }
+    var downloadProgress by remember(app.packageName) { mutableIntStateOf(0) }
+    var downloadMessage by remember(app.packageName) { mutableStateOf("") }
+    var pendingInstallUri by remember(app.packageName) { mutableStateOf<Uri?>(null) }
+
+    fun installDownloadedApk(uri: Uri) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            downloadMessage =
+                "Чтобы установить APK, разреши GETORA PLAY устанавливать приложения. " +
+                "После этого вернись сюда и нажми «Установить» ещё раз."
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+            context.startActivity(settingsIntent)
+            return
+        }
+
+        try {
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+            downloadMessage = "Открылось системное окно установки Android."
+        } catch (error: Exception) {
+            downloadMessage =
+                "Не удалось открыть установщик: ${error.localizedMessage ?: "неизвестная ошибка"}"
+        }
+    }
+
+    LaunchedEffect(downloadId) {
+        val currentId = downloadId ?: return@LaunchedEffect
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+
+        while (true) {
+            val cursor = manager.query(
+                DownloadManager.Query().setFilterById(currentId)
+            )
+
+            if (cursor == null || !cursor.moveToFirst()) {
+                cursor?.close()
+                downloadMessage = "Не удалось проверить состояние загрузки."
+                downloadId = null
+                break
+            }
+
+            val status = cursor.getInt(
+                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            )
+            val downloaded = cursor.getLong(
+                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            )
+            val total = cursor.getLong(
+                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            )
+            val reason = cursor.getInt(
+                cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+            )
+            cursor.close()
+
+            if (total > 0L) {
+                downloadProgress = ((downloaded * 100L) / total)
+                    .toInt().coerceIn(0, 100)
+            }
+
+            when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    pendingInstallUri = manager.getUriForDownloadedFile(currentId)
+                    downloadId = null
+                    downloadProgress = 100
+                    downloadMessage = if (pendingInstallUri != null) {
+                        "Загрузка завершена. Нажми «Установить»."
+                    } else {
+                        "Файл загружен, но Android не вернул адрес файла."
+                    }
+                    break
+                }
+
+                DownloadManager.STATUS_FAILED -> {
+                    downloadMessage = "Не удалось скачать APK. Код ошибки: $reason"
+                    downloadId = null
+                    break
+                }
+
+                DownloadManager.STATUS_PAUSED -> {
+                    downloadMessage = "Загрузка приостановлена. Проверь подключение к интернету."
+                }
+
+                else -> {
+                    downloadMessage = "Загрузка приложения…"
+                }
+            }
+
+            delay(400)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize()
@@ -2862,20 +2968,83 @@ fun AppDetailsScreen(
         Spacer(Modifier.height(25.dp))
         Button(
             onClick = {
-                if (app.apkUrl.isNotBlank()) {
-                    uriHandler.openUri(app.apkUrl)
+                val readyUri = pendingInstallUri
+                if (readyUri != null) {
+                    installDownloadedApk(readyUri)
+                } else if (downloadId == null && app.apkUrl.isNotBlank()) {
+                    try {
+                        val request = DownloadManager.Request(Uri.parse(app.apkUrl))
+                            .setTitle(app.name)
+                            .setDescription("Загрузка приложения из GETORA PLAY")
+                            .setMimeType("application/vnd.android.package-archive")
+                            .setNotificationVisibility(
+                                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                            )
+                            .setAllowedOverMetered(true)
+                            .setAllowedOverRoaming(false)
+                            .setDestinationInExternalFilesDir(
+                                context,
+                                Environment.DIRECTORY_DOWNLOADS,
+                                "${app.packageName.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk"
+                            )
+
+                        val manager = context.getSystemService(
+                            Context.DOWNLOAD_SERVICE
+                        ) as DownloadManager
+
+                        downloadProgress = 0
+                        downloadMessage = "Подготавливаем загрузку…"
+                        downloadId = manager.enqueue(request)
+                    } catch (error: Exception) {
+                        downloadMessage =
+                            "Не удалось начать загрузку: ${error.localizedMessage ?: "проверь ссылку на APK"}"
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Purple),
             shape = RoundedCornerShape(12.dp),
-            enabled = app.apkUrl.isNotBlank()
+            enabled = pendingInstallUri != null ||
+                (downloadId == null && app.apkUrl.isNotBlank())
         ) {
             Text(
-                if (app.apkUrl.isNotBlank()) "Скачать" else "Файл пока не добавлен",
+                when {
+                    pendingInstallUri != null -> "Установить"
+                    downloadId != null -> "Загрузка…"
+                    app.apkUrl.isNotBlank() -> "Скачать"
+                    else -> "Файл пока не добавлен"
+                },
                 color = Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (downloadId != null || pendingInstallUri != null) {
+            Spacer(Modifier.height(14.dp))
+            LinearProgressIndicator(
+                progress = { downloadProgress / 100f },
+                modifier = Modifier.fillMaxWidth().height(6.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+                color = BrightPurple,
+                trackColor = SurfaceColor
+            )
+            Spacer(Modifier.height(7.dp))
+            Text(
+                "$downloadProgress%",
+                color = BrightPurple,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        if (downloadMessage.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                downloadMessage,
+                color = SecondaryText,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
             )
         }
 
@@ -2899,23 +3068,5 @@ fun AppDetailsScreen(
         Text("Идентификатор приложения", color = MainText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text(app.packageName, color = SecondaryText, fontSize = 13.sp)
-    }
-}
-
-// ----------------------------------------------------
-// ПУСТОЕ СОСТОЯНИЕ
-// ----------------------------------------------------
-
-@Composable
-fun EmptyState(message: String) {
-    Box(
-        Modifier.fillMaxWidth().padding(top = 90.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            message,
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
     }
 }
