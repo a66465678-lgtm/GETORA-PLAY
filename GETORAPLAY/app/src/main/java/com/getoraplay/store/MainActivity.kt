@@ -2874,7 +2874,7 @@ fun AppDetailsScreen(
                 Uri.parse("package:${app.packageName}")
             )
             context.startActivity(intent)
-            downloadMessage = "Подтверди удаление в системном окне Android."
+            downloadMessage = ""
         } catch (error: Exception) {
             downloadMessage = "Не удалось открыть удаление: ${error.localizedMessage ?: "ошибка"}"
         }
