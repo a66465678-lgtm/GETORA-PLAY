@@ -2827,6 +2827,7 @@ fun AppDetailsScreen(
     var downloadMessage by remember(app.packageName) { mutableStateOf("") }
     var pendingInstallUri by remember(app.packageName) { mutableStateOf<Uri?>(null) }
     var installedVersionCode by remember(app.packageName) { mutableStateOf<Long?>(null) }
+    var showUninstallDialog by remember(app.packageName) { mutableStateOf(false) }
 
     fun refreshInstalledState() {
         installedVersionCode = try {
@@ -2990,6 +2991,44 @@ fun AppDetailsScreen(
         app.latestVersionCode > 0L &&
         installedVersionCode!! < app.latestVersionCode
 
+    if (showUninstallDialog) {
+        AlertDialog(
+            onDismissRequest = { showUninstallDialog = false },
+            title = {
+                Text(
+                    "Удалить приложение?",
+                    color = MainText,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Вы действительно хотите удалить приложение «${app.name}» с устройства?",
+                    color = SecondaryText
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUninstallDialog = false
+                        uninstallInstalledApp()
+                    }
+                ) {
+                    Text("Подтвердить", color = Color(0xFFFF7185))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUninstallDialog = false }) {
+                    Text("Отмена", color = BrightPurple)
+                }
+            },
+            containerColor = SurfaceColor,
+            titleContentColor = MainText,
+            textContentColor = SecondaryText
+        )
+    }
+
+
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -3031,7 +3070,7 @@ fun AppDetailsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
-                    onClick = { uninstallInstalledApp() },
+                    onClick = { showUninstallDialog = true },
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFFFF7185)),
