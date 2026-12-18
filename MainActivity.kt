@@ -1390,6 +1390,7 @@ fun DeveloperCabinetScreen(
 ) {
     var showAddApp by remember { mutableStateOf(false) }
     var showUpdateApp by remember { mutableStateOf(false) }
+    var showDeleteApp by remember { mutableStateOf(false) }
 
     if (showAddApp) {
         AddAppScreen(onBack = { showAddApp = false })
@@ -1398,6 +1399,11 @@ fun DeveloperCabinetScreen(
 
     if (showUpdateApp) {
         UpdateAppScreen(onBack = { showUpdateApp = false })
+        return
+    }
+
+    if (showDeleteApp) {
+        DeleteAppScreen(onBack = { showDeleteApp = false })
         return
     }
 
@@ -1442,6 +1448,19 @@ fun DeveloperCabinetScreen(
             }
         }
 
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = { showDeleteApp = true },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(15.dp),
+            border = BorderStroke(1.dp, Color(0xFFE45B68)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF7884))
+        ) {
+            Icon(Icons.Default.DeleteOutline, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Удалить приложение")
+        }
+
         Spacer(Modifier.height(24.dp))
         Text(
             "Опубликованные приложения",
@@ -1453,6 +1472,47 @@ fun DeveloperCabinetScreen(
         Text(
             "Пока здесь нет опубликованных приложений. Добавь первое приложение.",
             color = SecondaryText,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+fun DeleteAppScreen(
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        PageHeader("Удалить приложение", onBack)
+        Spacer(Modifier.height(20.dp))
+
+        Icon(
+            Icons.Default.DeleteOutline,
+            contentDescription = null,
+            tint = Color(0xFFFF7884),
+            modifier = Modifier.size(42.dp)
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Удаление опубликованных приложений",
+            color = MainText,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "После подключения Firebase здесь появится список опубликованных приложений. Можно будет выбрать приложение и подтвердить его удаление из каталога и хранилища.",
+            color = SecondaryText,
+            fontSize = 14.sp
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "Пока удаление не выполняется: сначала подключим Firestore и Firebase Storage, чтобы приложение не исчезло только с экрана, а действительно удалялось из каталога.",
+            color = Color(0xFFFFC46B),
             fontSize = 13.sp
         )
         Spacer(Modifier.height(30.dp))
