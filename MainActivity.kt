@@ -872,6 +872,10 @@ fun StoreScreen(
                 LibraryScreen(onBack = { page = "home" })
             }
 
+            page == "developer" && user.email.equals(DEVELOPER_EMAIL, ignoreCase = true) -> {
+                DeveloperCabinetScreen(onBack = { page = "home" })
+            }
+
             selectedApp -> {
                 AppDetailsScreen(onBack = { selectedApp = false })
             }
@@ -885,6 +889,8 @@ fun StoreScreen(
                     onAppClick = { selectedApp = true },
                     profile = profile,
                     onLibrary = { page = "library" },
+                    onDeveloper = { page = "developer" },
+                    isDeveloper = user.email.equals(DEVELOPER_EMAIL, ignoreCase = true),
                     onAccount = { page = "account" }
                 )
             }
@@ -937,6 +943,8 @@ fun StoreHomeScreen(
     onAppClick: () -> Unit,
     profile: UserProfile,
     onLibrary: () -> Unit,
+    onDeveloper: () -> Unit,
+    isDeveloper: Boolean,
     onAccount: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -1016,6 +1024,8 @@ fun StoreHomeScreen(
             profile = profile,
             onHome = { },
             onLibrary = onLibrary,
+            onDeveloper = onDeveloper,
+            isDeveloper = isDeveloper,
             onAccount = onAccount
         )
     }
@@ -1026,6 +1036,8 @@ fun BottomNavigationBar(
     profile: UserProfile,
     onHome: () -> Unit,
     onLibrary: () -> Unit,
+    onDeveloper: () -> Unit,
+    isDeveloper: Boolean,
     onAccount: () -> Unit
 ) {
     Row(
@@ -1038,6 +1050,9 @@ fun BottomNavigationBar(
     ) {
         NavigationItem(Icons.Default.Home, "Главная", onHome)
         NavigationItem(Icons.Default.MenuBook, "Библиотека", onLibrary)
+        if (isDeveloper) {
+            NavigationItem(Icons.Default.Code, "Разработчик", onDeveloper)
+        }
 
         Column(
             Modifier.clip(RoundedCornerShape(14.dp))
@@ -1276,8 +1291,6 @@ fun AccountScreen(
     onSignOut: () -> Unit
 ) {
     var editing by remember { mutableStateOf(false) }
-    var showDeveloperCabinet by remember { mutableStateOf(false) }
-    val isDeveloper = user.email.equals(DEVELOPER_EMAIL, ignoreCase = true)
 
     if (editing) {
         ProfileEditorScreen(
@@ -1286,10 +1299,6 @@ fun AccountScreen(
             isFirstSetup = false,
             onBack = { editing = false },
             onSaved = { editing = false }
-        )
-    } else if (showDeveloperCabinet && isDeveloper) {
-        DeveloperCabinetScreen(
-            onBack = { showDeveloperCabinet = false }
         )
     } else {
         Column(
@@ -1340,23 +1349,6 @@ fun AccountScreen(
             )
 
             Spacer(Modifier.height(20.dp))
-
-            if (isDeveloper) {
-                OutlinedButton(
-                    onClick = { showDeveloperCabinet = true },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, BrightPurple.copy(alpha = 0.75f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = BrightPurple
-                    )
-                ) {
-                    Icon(Icons.Default.Star, contentDescription = null)
-                    Spacer(Modifier.width(9.dp))
-                    Text("Кабинет разработчика")
-                }
-                Spacer(Modifier.height(13.dp))
-            }
 
             Button(
                 onClick = { editing = true },
