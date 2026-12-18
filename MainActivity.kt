@@ -1388,6 +1388,13 @@ fun AccountScreen(
 fun DeveloperCabinetScreen(
     onBack: () -> Unit
 ) {
+    var showAddApp by remember { mutableStateOf(false) }
+
+    if (showAddApp) {
+        AddAppScreen(onBack = { showAddApp = false })
+        return
+    }
+
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -1404,19 +1411,203 @@ fun DeveloperCabinetScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Здесь будет управление приложениями, иконками, APK-файлами и обновлениями GETORA PLAY.",
+            "Публикуй приложения и выпускай для них обновления прямо из GETORA PLAY.",
             color = SecondaryText,
             fontSize = 14.sp
         )
+        Spacer(Modifier.height(20.dp))
+
+        ProfileInfoCard("Аккаунт разработчика", DEVELOPER_EMAIL)
+        ProfileInfoCard("Статус", "Доступ разработчика активен")
+
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = { showAddApp = true },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(15.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(9.dp))
+            Text("Добавить приложение")
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Опубликованные приложения",
+            color = MainText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Пока здесь нет опубликованных приложений. Добавь первое приложение.",
+            color = SecondaryText,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+fun AddAppScreen(
+    onBack: () -> Unit
+) {
+    var appName by remember { mutableStateOf("") }
+    var packageName by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var versionName by remember { mutableStateOf("1.0.0") }
+    var versionCode by remember { mutableStateOf("1") }
+    var releaseNotes by remember { mutableStateOf("") }
+    var iconUri by remember { mutableStateOf<Uri?>(null) }
+    var apkUri by remember { mutableStateOf<Uri?>(null) }
+
+    val iconPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri -> iconUri = uri }
+
+    val apkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> apkUri = uri }
+
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        PageHeader("Добавить приложение", onBack)
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "Информация о приложении",
+            color = MainText,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(14.dp))
+
+        OutlinedTextField(
+            value = appName,
+            onValueChange = { appName = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название приложения") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = packageName,
+            onValueChange = { packageName = it.trim() },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Package Name") },
+            placeholder = { Text("com.example.myapp") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Описание приложения") },
+            minLines = 3,
+            shape = RoundedCornerShape(13.dp)
+        )
         Spacer(Modifier.height(18.dp))
-        ProfileInfoCard(
-            "Аккаунт разработчика",
-            DEVELOPER_EMAIL
+
+        Text(
+            "Версия",
+            color = MainText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
         )
-        ProfileInfoCard(
-            "Статус",
-            "Доступ разработчика активен"
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = versionName,
+            onValueChange = { versionName = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название версии") },
+            placeholder = { Text("1.0.0") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
         )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = versionCode,
+            onValueChange = { value -> versionCode = value.filter { it.isDigit() } },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Код версии (versionCode)") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = releaseNotes,
+            onValueChange = { releaseNotes = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Что нового в этой версии") },
+            minLines = 2,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "Файлы приложения",
+            color = MainText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = { iconPicker.launch("image/*") },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            Icon(Icons.Default.Image, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (iconUri == null) "Выбрать иконку" else "Иконка выбрана")
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            iconUri?.lastPathSegment ?: "PNG, JPG или WebP",
+            color = SecondaryText,
+            fontSize = 12.sp
+        )
+        Spacer(Modifier.height(13.dp))
+
+        OutlinedButton(
+            onClick = {
+                apkPicker.launch(
+                    arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+                )
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            Icon(Icons.Default.Android, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (apkUri == null) "Выбрать APK-файл" else "APK выбран")
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            apkUri?.lastPathSegment ?: "Выбери APK приложения для публикации",
+            color = SecondaryText,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Пока это форма подготовки публикации. На следующем этапе подключим безопасную загрузку файлов в Firebase и сохранение карточки приложения в каталоге.",
+            color = SecondaryText,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(30.dp))
     }
 }
 
