@@ -1407,26 +1407,8 @@ fun DeveloperCabinetScreen(
             .padding(horizontal = 20.dp)
     ) {
         PageHeader("Кабинет разработчика", onBack)
-        Spacer(Modifier.height(24.dp))
-
-        Text(
-            "Управление публикациями",
-            color = MainText,
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Публикуй приложения и выпускай для них обновления прямо из GETORA PLAY.",
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
         Spacer(Modifier.height(20.dp))
 
-        ProfileInfoCard("Аккаунт разработчика", DEVELOPER_EMAIL)
-        ProfileInfoCard("Статус", "Доступ разработчика активен")
-
-        Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1460,7 +1442,7 @@ fun DeveloperCabinetScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(24.dp))
         Text(
             "Опубликованные приложения",
             color = MainText,
