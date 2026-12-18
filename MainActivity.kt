@@ -1389,9 +1389,15 @@ fun DeveloperCabinetScreen(
     onBack: () -> Unit
 ) {
     var showAddApp by remember { mutableStateOf(false) }
+    var showUpdateApp by remember { mutableStateOf(false) }
 
     if (showAddApp) {
         AddAppScreen(onBack = { showAddApp = false })
+        return
+    }
+
+    if (showUpdateApp) {
+        UpdateAppScreen(onBack = { showUpdateApp = false })
         return
     }
 
@@ -1421,15 +1427,37 @@ fun DeveloperCabinetScreen(
         ProfileInfoCard("Статус", "Доступ разработчика активен")
 
         Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = { showAddApp = true },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(15.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.width(9.dp))
-            Text("Добавить приложение")
+            Button(
+                onClick = { showAddApp = true },
+                modifier = Modifier.weight(1f).height(66.dp),
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Purple),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.height(3.dp))
+                    Text("Добавить приложение", fontSize = 11.sp, textAlign = TextAlign.Center)
+                }
+            }
+
+            OutlinedButton(
+                onClick = { showUpdateApp = true },
+                modifier = Modifier.weight(1f).height(66.dp),
+                shape = RoundedCornerShape(15.dp),
+                border = BorderStroke(1.dp, BrightPurple.copy(alpha = 0.75f)),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.SystemUpdateAlt, contentDescription = null)
+                    Spacer(Modifier.height(3.dp))
+                    Text("Обновить приложение", fontSize = 11.sp, textAlign = TextAlign.Center)
+                }
+            }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -1442,6 +1470,133 @@ fun DeveloperCabinetScreen(
         Spacer(Modifier.height(8.dp))
         Text(
             "Пока здесь нет опубликованных приложений. Добавь первое приложение.",
+            color = SecondaryText,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+fun UpdateAppScreen(
+    onBack: () -> Unit
+) {
+    var selectedApp by remember { mutableStateOf("NOVYRA") }
+    var expanded by remember { mutableStateOf(false) }
+    var versionName by remember { mutableStateOf("1.0.1") }
+    var versionCode by remember { mutableStateOf("2") }
+    var releaseNotes by remember { mutableStateOf("") }
+    var apkUri by remember { mutableStateOf<Uri?>(null) }
+
+    val apkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> apkUri = uri }
+
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        PageHeader("Обновить приложение", onBack)
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "Выбери приложение, для которого выпускаешь новую версию.",
+            color = SecondaryText,
+            fontSize = 14.sp
+        )
+        Spacer(Modifier.height(14.dp))
+
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Icon(Icons.Default.Android, contentDescription = null)
+                Spacer(Modifier.width(9.dp))
+                Text(selectedApp)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
+
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("NOVYRA") },
+                    onClick = {
+                        selectedApp = "NOVYRA"
+                        expanded = false
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "Новая версия",
+            color = MainText,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = versionName,
+            onValueChange = { versionName = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название версии") },
+            placeholder = { Text("1.0.1") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = versionCode,
+            onValueChange = { value -> versionCode = value.filter { it.isDigit() } },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Новый versionCode") },
+            singleLine = true,
+            shape = RoundedCornerShape(13.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = releaseNotes,
+            onValueChange = { releaseNotes = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Что нового в обновлении") },
+            minLines = 3,
+            shape = RoundedCornerShape(13.dp)
+        )
+
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(
+            onClick = {
+                apkPicker.launch(
+                    arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+                )
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(13.dp)
+        ) {
+            Icon(Icons.Default.UploadFile, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (apkUri == null) "Выбрать новый APK" else "Новый APK выбран")
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            apkUri?.lastPathSegment ?: "Выбери APK с новой версией приложения",
+            color = SecondaryText,
+            fontSize = 12.sp
+        )
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Перед выпуском обновления APK должен иметь тот же Package Name и быть подписан тем же ключом, что и установленная версия. Список приложений пока демонстрационный; подключим его к Firebase вместе с публикацией.",
             color = SecondaryText,
             fontSize = 13.sp
         )
