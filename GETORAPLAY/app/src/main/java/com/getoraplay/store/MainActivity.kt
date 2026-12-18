@@ -2101,9 +2101,19 @@ fun AddAppScreen(
         }
 
         Spacer(Modifier.height(22.dp))
+        if (!formReady && !published) {
+            Text(
+                "Заполни обязательные поля и выбери APK — кнопка публикации появится автоматически.",
+                color = SecondaryText,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+
         if (formReady || publishing || published) {
             Button(
-            onClick = {
+                onClick = {
                 val parsedVersionCode = versionCode.toIntOrNull()
                 when {
                     appName.isBlank() -> message = "Введи название приложения."
