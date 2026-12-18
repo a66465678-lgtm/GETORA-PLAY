@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.rememberAsyncImagePainter
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -301,7 +302,7 @@ fun ProfileGate(
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
 
-    var isLogin by remember { mutableStateOf(false) }
+    var isLogin by remember { mutableStateOf(true) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -589,33 +590,40 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                     if (result.isSuccessful) {
                                         onAuthSuccess()
                                     } else {
-                                        val message =
-                                            result.exception?.message.orEmpty()
+                                        val exception = result.exception
+                                        val errorCode =
+                                            (exception as? com.google.firebase.auth.FirebaseAuthException)
+                                                ?.errorCode ?: "UNKNOWN"
 
-                                        errorMessage = when {
-                                            message.contains(
-                                                "email address is already",
-                                                true
-                                            ) -> "Этот адрес уже зарегистрирован. Попробуй войти."
+                                        val projectId = auth.app.options.projectId
+                                            ?: "UNKNOWN"
 
-                                            message.contains(
-                                                "password is invalid",
-                                                true
-                                            ) -> "Неверный пароль."
+                                        errorMessage = when (errorCode) {
+                                            "ERROR_INVALID_CREDENTIAL" ->
+                                                "Firebase отклонил данные входа. Проверь электронную почту и пароль."
 
-                                            message.contains(
-                                                "no user record",
-                                                true
-                                            ) -> "Аккаунт не найден. Сначала зарегистрируйся."
+                                            "ERROR_WRONG_PASSWORD" ->
+                                                "Неверный пароль."
 
-                                            message.contains(
-                                                "network",
-                                                true
-                                            ) -> "Проверь подключение к интернету."
+                                            "ERROR_USER_NOT_FOUND" ->
+                                                "Аккаунт не найден в Firebase."
 
-                                            else -> result.exception?.localizedMessage
-                                                ?: "Не удалось выполнить операцию."
+                                            "ERROR_INVALID_EMAIL" ->
+                                                "Неверный формат электронной почты."
+
+                                            "ERROR_USER_DISABLED" ->
+                                                "Этот аккаунт отключён."
+
+                                            "ERROR_TOO_MANY_REQUESTS" ->
+                                                "Слишком много попыток. Попробуй позже."
+
+                                            else ->
+                                                "Ошибка авторизации: $errorCode\n" +
+                                                    (exception?.localizedMessage
+                                                        ?: "Нет описания ошибки")
                                         }
+
+                                        errorMessage += "\nFirebase project: $projectId"
                                     }
                                 }
                             },
