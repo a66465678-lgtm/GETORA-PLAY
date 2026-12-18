@@ -3070,3 +3070,22 @@ fun AppDetailsScreen(
         Text(app.packageName, color = SecondaryText, fontSize = 13.sp)
     }
 }
+
+
+// ----------------------------------------------------
+// ПУСТОЕ СОСТОЯНИЕ
+// ----------------------------------------------------
+
+@Composable
+fun EmptyState(message: String) {
+    Box(
+        Modifier.fillMaxWidth().padding(top = 90.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            message,
+            color = SecondaryText,
+            fontSize = 14.sp
+        )
+    }
+}
