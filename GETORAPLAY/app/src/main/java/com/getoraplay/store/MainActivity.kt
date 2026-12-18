@@ -3,6 +3,14 @@ package com.getoraplay.store
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import java.io.DataOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
 import android.os.Bundle
 import android.view.View
 import android.graphics.BitmapFactory
@@ -925,7 +933,7 @@ fun StoreScreen(
             }
 
             page == "developer" && user.email.equals(DEVELOPER_EMAIL, ignoreCase = true) -> {
-                DeveloperCabinetScreen(onBack = { page = "home" })
+                DeveloperCabinetScreen(user = user, onBack = { page = "home" })
             }
 
             selectedApp != null -> {
@@ -1495,6 +1503,7 @@ fun AccountScreen(
 
 @Composable
 fun DeveloperCabinetScreen(
+    user: FirebaseUser,
     onBack: () -> Unit
 ) {
     var showAddApp by remember { mutableStateOf(false) }
@@ -1502,7 +1511,7 @@ fun DeveloperCabinetScreen(
     var showDeleteApp by remember { mutableStateOf(false) }
 
     if (showAddApp) {
-        AddAppScreen(onBack = { showAddApp = false })
+        AddAppScreen(user = user, onBack = { showAddApp = false })
         return
     }
 
@@ -1755,10 +1764,161 @@ fun UpdateAppScreen(
     }
 }
 
+
+private const val GETORA_PUBLISH_URL = "https://getora-play-api.onrender.com/publish"
+
+private fun publishAppToServer(
+    context: Context,
+    user: FirebaseUser,
+    apkUri: Uri,
+    iconUri: Uri?,
+    packageName: String,
+    appName: String,
+    description: String,
+    versionName: String,
+    versionCode: Int,
+    releaseNotes: String,
+    onResult: (Boolean, String) -> Unit
+) {
+    val mainHandler = Handler(Looper.getMainLooper())
+
+    user.getIdToken(false)
+        .addOnSuccessListener { tokenResult ->
+            Thread {
+                var connection: HttpURLConnection? = null
+                try {
+                    val boundary = "GETORA-${UUID.randomUUID()}"
+                    connection = (URL(GETORA_PUBLISH_URL).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 30_000
+                        readTimeout = 300_000
+                        setRequestProperty("Authorization", "Bearer ${tokenResult.token}")
+                        setRequestProperty("Content-Type", "multipart/form-data; boundary=${boundary}")
+                        setChunkedStreamingMode(64 * 1024)
+                    }
+
+                    fun displayName(uri: Uri, fallback: String): String {
+                        return context.contentResolver.query(
+                            uri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }?.takeIf { it.isNotBlank() } ?: fallback
+                    }
+
+                    fun writeField(output: DataOutputStream, name: String, value: String) {
+                        output.writeBytes("--${boundary}\r\n")
+                        output.writeBytes("Content-Disposition: form-data; name=\"${name}\"\r\n\r\n")
+                        output.write(value.toByteArray(Charsets.UTF_8))
+                        output.writeBytes("\r\n")
+                    }
+
+                    fun writeFile(
+                        output: DataOutputStream,
+                        fieldName: String,
+                        uri: Uri,
+                        fallbackName: String,
+                        contentType: String
+                    ) {
+                        val originalName = displayName(uri, fallbackName)
+                            .replace("\"", "_")
+                            .replace("\r", "")
+                            .replace("\n", "")
+                        val fileName = if (fieldName == "apk" && !originalName.endsWith(".apk", true)) {
+                            "${originalName}.apk"
+                        } else {
+                            originalName
+                        }
+
+                        output.writeBytes("--${boundary}\r\n")
+                        output.writeBytes(
+                            "Content-Disposition: form-data; name=\"${fieldName}\"; filename=\"${fileName}\"\r\n"
+                        )
+                        output.writeBytes("Content-Type: ${contentType}\r\n\r\n")
+
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                output.write(buffer, 0, count)
+                            }
+                        } ?: throw IllegalStateException("Не удалось открыть выбранный файл.")
+
+                        output.writeBytes("\r\n")
+                    }
+
+                    DataOutputStream(connection.outputStream).use { output ->
+                        writeField(output, "packageName", packageName)
+                        writeField(output, "name", appName)
+                        writeField(output, "description", description)
+                        writeField(output, "iconUrl", "")
+                        writeField(output, "latestVersionName", versionName)
+                        writeField(output, "latestVersionCode", versionCode.toString())
+                        writeField(output, "releaseNotes", releaseNotes)
+
+                        writeFile(
+                            output,
+                            "apk",
+                            apkUri,
+                            "application.apk",
+                            "application/vnd.android.package-archive"
+                        )
+
+                        if (iconUri != null) {
+                            val iconType = context.contentResolver.getType(iconUri) ?: "image/png"
+                            val iconExtension = when (iconType.lowercase()) {
+                                "image/jpeg" -> "jpg"
+                                "image/webp" -> "webp"
+                                else -> "png"
+                            }
+                            writeFile(output, "icon", iconUri, "app-icon.${iconExtension}", iconType)
+                        }
+
+                        output.writeBytes("--${boundary}--\r\n")
+                        output.flush()
+                    }
+
+                    val statusCode = connection.responseCode
+                    val responseText = (if (statusCode in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    })?.bufferedReader()?.use { it.readText() }.orEmpty()
+
+                    if (statusCode in 200..299) {
+                        mainHandler.post {
+                            onResult(true, "Приложение успешно опубликовано в GETORA PLAY.")
+                        }
+                    } else {
+                        mainHandler.post {
+                            onResult(false, "Сервер отклонил публикацию (${statusCode}): ${responseText.take(500)}")
+                        }
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        onResult(false, "Не удалось опубликовать приложение: ${error.localizedMessage ?: "ошибка соединения"}")
+                    }
+                } finally {
+                    connection?.disconnect()
+                }
+            }.start()
+        }
+        .addOnFailureListener { error ->
+            onResult(false, "Не удалось подтвердить аккаунт: ${error.localizedMessage ?: "ошибка авторизации"}")
+        }
+}
+
 @Composable
 fun AddAppScreen(
+    user: FirebaseUser,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var appName by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -1767,6 +1927,10 @@ fun AddAppScreen(
     var releaseNotes by remember { mutableStateOf("") }
     var iconUri by remember { mutableStateOf<Uri?>(null) }
     var apkUri by remember { mutableStateOf<Uri?>(null) }
+    var publishing by remember { mutableStateOf(false) }
+    var published by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
 
     val iconPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -1794,7 +1958,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = appName,
-            onValueChange = { appName = it },
+            onValueChange = { appName = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Название приложения") },
             singleLine = true,
@@ -1804,7 +1968,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = packageName,
-            onValueChange = { packageName = it.trim() },
+            onValueChange = { packageName = it.trim(); message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Package Name") },
             placeholder = { Text("com.example.myapp") },
@@ -1815,7 +1979,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = description,
-            onValueChange = { description = it },
+            onValueChange = { description = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Описание приложения") },
             minLines = 3,
@@ -1833,7 +1997,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = versionName,
-            onValueChange = { versionName = it },
+            onValueChange = { versionName = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Название версии") },
             placeholder = { Text("1.0.0") },
@@ -1844,7 +2008,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = versionCode,
-            onValueChange = { value -> versionCode = value.filter { it.isDigit() } },
+            onValueChange = { value -> versionCode = value.filter { it.isDigit() }; message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Код версии (versionCode)") },
             singleLine = true,
@@ -1854,7 +2018,7 @@ fun AddAppScreen(
 
         OutlinedTextField(
             value = releaseNotes,
-            onValueChange = { releaseNotes = it },
+            onValueChange = { releaseNotes = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Что нового в этой версии") },
             minLines = 2,
@@ -1873,7 +2037,8 @@ fun AddAppScreen(
         OutlinedButton(
             onClick = { iconPicker.launch("image/*") },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(13.dp)
+            shape = RoundedCornerShape(13.dp),
+            enabled = !publishing && !published
         ) {
             Icon(Icons.Default.Image, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -1881,7 +2046,7 @@ fun AddAppScreen(
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            iconUri?.lastPathSegment ?: "PNG, JPG или WebP",
+            iconUri?.lastPathSegment ?: "PNG, JPG или WebP (необязательно)",
             color = SecondaryText,
             fontSize = 12.sp
         )
@@ -1894,7 +2059,8 @@ fun AddAppScreen(
                 )
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            shape = RoundedCornerShape(13.dp)
+            shape = RoundedCornerShape(13.dp),
+            enabled = !publishing && !published
         ) {
             Icon(Icons.Default.Android, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -1907,12 +2073,87 @@ fun AddAppScreen(
             fontSize = 12.sp
         )
 
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Пока это форма подготовки публикации. На следующем этапе подключим безопасную загрузку файлов в Firebase и сохранение карточки приложения в каталоге.",
-            color = SecondaryText,
-            fontSize = 13.sp
-        )
+        if (message.isNotBlank()) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                message,
+                color = if (messageIsError) Color(0xFFFF829A) else Color(0xFF8FE3B0),
+                fontSize = 13.sp,
+                lineHeight = 19.sp
+            )
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Button(
+            onClick = {
+                val parsedVersionCode = versionCode.toIntOrNull()
+                when {
+                    appName.isBlank() -> message = "Введи название приложения."
+                    !packageName.matches(Regex("[A-Za-z0-9_.-]+")) ->
+                        message = "Проверь Package Name: используй латинские буквы, цифры, точку, _ или -."
+                    description.isBlank() -> message = "Добавь описание приложения."
+                    versionName.isBlank() -> message = "Укажи название версии."
+                    parsedVersionCode == null || parsedVersionCode <= 0 ->
+                        message = "Код версии должен быть целым числом больше нуля."
+                    apkUri == null -> message = "Сначала выбери APK-файл."
+                    else -> {
+                        publishing = true
+                        message = "Отправляем APK на сервер. Не закрывай экран..."
+                        messageIsError = false
+                        publishAppToServer(
+                            context = context,
+                            user = user,
+                            apkUri = apkUri!!,
+                            iconUri = iconUri,
+                            packageName = packageName.trim(),
+                            appName = appName.trim(),
+                            description = description.trim(),
+                            versionName = versionName.trim(),
+                            versionCode = parsedVersionCode,
+                            releaseNotes = releaseNotes.trim()
+                        ) { success, resultMessage ->
+                            publishing = false
+                            published = success
+                            message = resultMessage
+                            messageIsError = !success
+                        }
+                    }
+                }
+                if (!publishing && !published && message.isNotBlank()) {
+                    messageIsError = true
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            enabled = !publishing && !published,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Purple)
+        ) {
+            if (publishing) {
+                CircularProgressIndicator(
+                    Modifier.size(21.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("ПУБЛИКУЕМ...")
+            } else {
+                Icon(Icons.Default.Publish, contentDescription = null)
+                Spacer(Modifier.width(9.dp))
+                Text("ОПУБЛИКОВАТЬ ПРИЛОЖЕНИЕ")
+            }
+        }
+
+        if (published) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onBack,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Text("Вернуться в кабинет разработчика")
+            }
+        }
+
         Spacer(Modifier.height(30.dp))
     }
 }
