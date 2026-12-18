@@ -1641,12 +1641,68 @@ fun DeleteAppScreen(
 fun UpdateAppScreen(
     onBack: () -> Unit
 ) {
-    var selectedApp by remember { mutableStateOf("NOVYRA") }
+    var publishedApps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var loadingApps by remember { mutableStateOf(true) }
+    var appsError by remember { mutableStateOf("") }
+    var selectedApp by remember { mutableStateOf<StoreApp?>(null) }
     var expanded by remember { mutableStateOf(false) }
-    var versionName by remember { mutableStateOf("1.0.1") }
-    var versionCode by remember { mutableStateOf("2") }
+    var versionName by remember { mutableStateOf("") }
+    var versionCode by remember { mutableStateOf("") }
     var releaseNotes by remember { mutableStateOf("") }
     var apkUri by remember { mutableStateOf<Uri?>(null) }
+
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    DisposableEffect(Unit) {
+        val registration = db.collection("apps")
+            .whereEqualTo("isPublished", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    appsError = error.localizedMessage ?: "Не удалось загрузить список приложений."
+                    loadingApps = false
+                } else {
+                    appsError = ""
+                    publishedApps = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                        val packageName = doc.getString("packageName").orEmpty()
+                        val name = doc.getString("name").orEmpty()
+                        if (packageName.isBlank() || name.isBlank()) {
+                            null
+                        } else {
+                            StoreApp(
+                                packageName = packageName,
+                                name = name,
+                                description = doc.getString("description").orEmpty(),
+                                iconUrl = doc.getString("iconUrl").orEmpty(),
+                                apkUrl = doc.getString("apkUrl").orEmpty(),
+                                latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                                latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                                releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                                isPublished = doc.getBoolean("isPublished") ?: false
+                            )
+                        }
+                    }.sortedBy { it.name.lowercase() }
+
+                    if (selectedApp != null) {
+                        selectedApp = publishedApps.firstOrNull {
+                            it.packageName == selectedApp?.packageName
+                        }
+                    }
+                    loadingApps = false
+                }
+            }
+
+        onDispose { registration.remove() }
+    }
+
+    LaunchedEffect(selectedApp?.packageName, selectedApp?.latestVersionCode) {
+        val app = selectedApp
+        if (app != null) {
+            versionName = ""
+            versionCode = (app.latestVersionCode + 1L).toString()
+            releaseNotes = ""
+            apkUri = null
+        }
+    }
 
     val apkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -1661,37 +1717,77 @@ fun UpdateAppScreen(
         Spacer(Modifier.height(20.dp))
 
         Text(
-            "Выбери приложение, для которого выпускаешь новую версию.",
+            "Выбери опубликованное приложение, для которого выпускаешь новую версию.",
             color = SecondaryText,
             fontSize = 14.sp
         )
         Spacer(Modifier.height(14.dp))
 
-        Box {
-            OutlinedButton(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(13.dp)
-            ) {
-                Icon(Icons.Default.Android, contentDescription = null)
-                Spacer(Modifier.width(9.dp))
-                Text(selectedApp)
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+        when {
+            loadingApps -> {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = Purple, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Загружаем приложения...", color = SecondaryText, fontSize = 13.sp)
+                }
             }
-
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("NOVYRA") },
-                    onClick = {
-                        selectedApp = "NOVYRA"
-                        expanded = false
-                    }
+            appsError.isNotBlank() -> {
+                Text(appsError, color = Color(0xFFFF829A), fontSize = 13.sp)
+            }
+            publishedApps.isEmpty() -> {
+                Text(
+                    "Пока нет опубликованных приложений. Сначала добавь и успешно опубликуй приложение — оно автоматически появится здесь.",
+                    color = SecondaryText,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
                 )
             }
+            else -> {
+                Box {
+                    OutlinedButton(
+                        onClick = { expanded = true },
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(13.dp)
+                    ) {
+                        Icon(Icons.Default.Android, contentDescription = null)
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            selectedApp?.name ?: "Выбери приложение",
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                    }
+
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        publishedApps.forEach { app ->
+                            DropdownMenuItem(
+                                text = { Text(app.name) },
+                                onClick = {
+                                    selectedApp = app
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedApp != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Package Name: ${selectedApp!!.packageName}",
+                color = SecondaryText,
+                fontSize = 12.sp
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -1708,8 +1804,9 @@ fun UpdateAppScreen(
             onValueChange = { versionName = it },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Название версии") },
-            placeholder = { Text("1.0.1") },
+            placeholder = { Text("Например, 1.0.1") },
             singleLine = true,
+            enabled = selectedApp != null,
             shape = RoundedCornerShape(13.dp)
         )
         Spacer(Modifier.height(10.dp))
@@ -1720,6 +1817,7 @@ fun UpdateAppScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Новый versionCode") },
             singleLine = true,
+            enabled = selectedApp != null,
             shape = RoundedCornerShape(13.dp)
         )
         Spacer(Modifier.height(10.dp))
@@ -1730,6 +1828,7 @@ fun UpdateAppScreen(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Что нового в обновлении") },
             minLines = 3,
+            enabled = selectedApp != null,
             shape = RoundedCornerShape(13.dp)
         )
 
@@ -1741,6 +1840,7 @@ fun UpdateAppScreen(
                 )
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
+            enabled = selectedApp != null,
             shape = RoundedCornerShape(13.dp)
         ) {
             Icon(Icons.Default.UploadFile, contentDescription = null)
@@ -1756,14 +1856,13 @@ fun UpdateAppScreen(
 
         Spacer(Modifier.height(18.dp))
         Text(
-            "Перед выпуском обновления APK должен иметь тот же Package Name и быть подписан тем же ключом, что и установленная версия. Список приложений пока демонстрационный; подключим его к Firebase вместе с публикацией.",
+            "В списке отображаются только приложения, успешно опубликованные в каталоге GETORA PLAY. Новые приложения появятся здесь автоматически после публикации.",
             color = SecondaryText,
             fontSize = 13.sp
         )
         Spacer(Modifier.height(30.dp))
     }
 }
-
 
 private const val GETORA_PUBLISH_URL = "https://getora-play-api.onrender.com/publish"
 
