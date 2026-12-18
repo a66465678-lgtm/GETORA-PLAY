@@ -51,6 +51,8 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.messaging.FirebaseMessaging
 
+private const val DEVELOPER_EMAIL = "a46074169@gmail.com"
+
 private val Background = Color(0xFF090812)
 private val SurfaceColor = Color(0xFF171425)
 private val Purple = Color(0xFF9B5CFF)
@@ -1274,6 +1276,8 @@ fun AccountScreen(
     onSignOut: () -> Unit
 ) {
     var editing by remember { mutableStateOf(false) }
+    var showDeveloperCabinet by remember { mutableStateOf(false) }
+    val isDeveloper = user.email.equals(DEVELOPER_EMAIL, ignoreCase = true)
 
     if (editing) {
         ProfileEditorScreen(
@@ -1282,6 +1286,10 @@ fun AccountScreen(
             isFirstSetup = false,
             onBack = { editing = false },
             onSaved = { editing = false }
+        )
+    } else if (showDeveloperCabinet && isDeveloper) {
+        DeveloperCabinetScreen(
+            onBack = { showDeveloperCabinet = false }
         )
     } else {
         Column(
@@ -1333,6 +1341,23 @@ fun AccountScreen(
 
             Spacer(Modifier.height(20.dp))
 
+            if (isDeveloper) {
+                OutlinedButton(
+                    onClick = { showDeveloperCabinet = true },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BrightPurple.copy(alpha = 0.75f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = BrightPurple
+                    )
+                ) {
+                    Icon(Icons.Default.Star, contentDescription = null)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Кабинет разработчика")
+                }
+                Spacer(Modifier.height(13.dp))
+            }
+
             Button(
                 onClick = { editing = true },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -1364,6 +1389,42 @@ fun AccountScreen(
 
             Spacer(Modifier.height(30.dp))
         }
+    }
+}
+
+@Composable
+fun DeveloperCabinetScreen(
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        PageHeader("Кабинет разработчика", onBack)
+        Spacer(Modifier.height(24.dp))
+
+        Text(
+            "Управление публикациями",
+            color = MainText,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Здесь будет управление приложениями, иконками, APK-файлами и обновлениями GETORA PLAY.",
+            color = SecondaryText,
+            fontSize = 14.sp
+        )
+        Spacer(Modifier.height(18.dp))
+        ProfileInfoCard(
+            "Аккаунт разработчика",
+            DEVELOPER_EMAIL
+        )
+        ProfileInfoCard(
+            "Статус",
+            "Доступ разработчика активен"
+        )
     }
 }
 
