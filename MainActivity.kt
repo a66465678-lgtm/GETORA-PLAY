@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -2445,6 +2446,8 @@ fun AppDetailsScreen(
     app: StoreApp,
     onBack: () -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
+
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -2490,7 +2493,9 @@ fun AppDetailsScreen(
         Spacer(Modifier.height(25.dp))
         Button(
             onClick = {
-                // APK-загрузка будет подключена отдельным этапом.
+                if (app.apkUrl.isNotBlank()) {
+                    uriHandler.openUri(app.apkUrl)
+                }
             },
             modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Purple),
