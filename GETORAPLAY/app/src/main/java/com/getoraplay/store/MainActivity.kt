@@ -1950,6 +1950,13 @@ fun AddAppScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> apkUri = uri }
 
+    val formReady = appName.isNotBlank() &&
+        packageName.matches(Regex("[A-Za-z0-9_.-]+")) &&
+        description.isNotBlank() &&
+        versionName.isNotBlank() &&
+        (versionCode.toIntOrNull() ?: 0) > 0 &&
+        apkUri != null
+
     Column(
         Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -2094,7 +2101,8 @@ fun AddAppScreen(
         }
 
         Spacer(Modifier.height(22.dp))
-        Button(
+        if (formReady || publishing || published) {
+            Button(
             onClick = {
                 val parsedVersionCode = versionCode.toIntOrNull()
                 when {
@@ -2150,6 +2158,7 @@ fun AddAppScreen(
                 Icon(Icons.Default.Publish, contentDescription = null)
                 Spacer(Modifier.width(9.dp))
                 Text("ОПУБЛИКОВАТЬ ПРИЛОЖЕНИЕ")
+            }
             }
         }
 
