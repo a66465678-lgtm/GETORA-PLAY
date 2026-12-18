@@ -1837,10 +1837,11 @@ private fun publishAppToServer(
                             .replace("\"", "_")
                             .replace("\r", "")
                             .replace("\n", "")
-                        val fileName = if (fieldName == "apk" && !originalName.endsWith(".apk", true)) {
-                            "${originalName}.apk"
-                        } else {
-                            originalName
+                        val fileName = when {
+                            fieldName == "apk" && !originalName.endsWith(".apk", true) ->
+                                "${originalName}.apk"
+                            fieldName == "icon" -> fallbackName
+                            else -> originalName
                         }
 
                         output.writeBytes("--${boundary}\r\n")
