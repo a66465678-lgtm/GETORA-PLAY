@@ -1788,15 +1788,24 @@ private fun publishAppToServer(
                 var connection: HttpURLConnection? = null
                 try {
                     val boundary = "GETORA-${UUID.randomUUID()}"
-                    connection = (URL(GETORA_PUBLISH_URL).openConnection() as HttpURLConnection).apply {
+                    val idToken = tokenResult.token
+                    if (idToken.isNullOrBlank()) {
+                        mainHandler.post {
+                            onResult(false, "Не удалось получить токен авторизации.")
+                        }
+                        return@Thread
+                    }
+
+                    val httpConnection = (URL(GETORA_PUBLISH_URL).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         doOutput = true
                         connectTimeout = 30_000
                         readTimeout = 300_000
-                        setRequestProperty("Authorization", "Bearer ${tokenResult.token}")
+                        setRequestProperty("Authorization", "Bearer ${idToken}")
                         setRequestProperty("Content-Type", "multipart/form-data; boundary=${boundary}")
                         setChunkedStreamingMode(64 * 1024)
                     }
+                    connection = httpConnection
 
                     fun displayName(uri: Uri, fallback: String): String {
                         return context.contentResolver.query(
@@ -1852,7 +1861,7 @@ private fun publishAppToServer(
                         output.writeBytes("\r\n")
                     }
 
-                    DataOutputStream(connection.outputStream).use { output ->
+                    DataOutputStream(httpConnection.outputStream).use { output ->
                         writeField(output, "packageName", packageName)
                         writeField(output, "name", appName)
                         writeField(output, "description", description)
@@ -1883,11 +1892,11 @@ private fun publishAppToServer(
                         output.flush()
                     }
 
-                    val statusCode = connection.responseCode
+                    val statusCode = httpConnection.responseCode
                     val responseText = (if (statusCode in 200..299) {
-                        connection.inputStream
+                        httpConnection.inputStream
                     } else {
-                        connection.errorStream
+                        httpConnection.errorStream
                     })?.bufferedReader()?.use { it.readText() }.orEmpty()
 
                     if (statusCode in 200..299) {
