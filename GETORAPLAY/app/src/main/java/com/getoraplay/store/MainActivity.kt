@@ -2147,9 +2147,9 @@ private fun publishAppToServer(
     versionCode: Int,
     releaseNotes: String,
     listingType: String,
-    onResult: (Boolean, String) -> Unit,
     previousPackageName: String? = null,
-    iconUrl: String = ""
+    iconUrl: String = "",
+    onResult: (Boolean, String) -> Unit
 ) {
     val mainHandler = Handler(Looper.getMainLooper())
 
