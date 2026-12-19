@@ -2167,6 +2167,48 @@ private fun publishAppToServer(
                         return@Thread
                     }
 
+                    // Проверяем реальные данные APK до публикации.
+                    // Это не позволяет записать в каталог versionCode,
+                    // который отличается от версии внутри загружаемого файла.
+                    val validationFile = java.io.File.createTempFile(
+                        "getora-apk-check-",
+                        ".apk",
+                        context.cacheDir
+                    )
+                    try {
+                        context.contentResolver.openInputStream(apkUri)?.use { input ->
+                            validationFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        } ?: throw IllegalStateException("Не удалось прочитать выбранный APK.")
+
+                        val apkInfo = context.packageManager.getPackageArchiveInfo(
+                            validationFile.absolutePath,
+                            0
+                        ) ?: throw IllegalArgumentException("Выбранный файл не является корректным APK.")
+
+                        val apkVersionCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            apkInfo.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            apkInfo.versionCode.toLong()
+                        }
+
+                        if (apkInfo.packageName != packageName) {
+                            throw IllegalArgumentException(
+                                "Package Name внутри APK (${apkInfo.packageName}) не совпадает с указанным ($packageName)."
+                            )
+                        }
+
+                        if (apkVersionCode != versionCode.toLong()) {
+                            throw IllegalArgumentException(
+                                "Номер версии внутри APK ($apkVersionCode) не совпадает с указанным versionCode ($versionCode). Укажи правильный номер версии и опубликуй APK заново."
+                            )
+                        }
+                    } finally {
+                        validationFile.delete()
+                    }
+
                     val httpConnection = (URL(GETORA_PUBLISH_URL).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         doOutput = true
