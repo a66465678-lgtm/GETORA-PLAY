@@ -3064,7 +3064,7 @@ fun AppDetailsScreen(
     var showUninstallDialog by remember(app.packageName) { mutableStateOf(false) }
 
     fun refreshInstalledState() {
-        installedVersionCode = try {
+        val detectedVersionCode = try {
             val info = context.packageManager.getPackageInfo(app.packageName, 0)
             if (android.os.Build.VERSION.SDK_INT >= 28) {
                 info.longVersionCode
@@ -3076,6 +3076,15 @@ fun AppDetailsScreen(
             null
         } catch (_: Exception) {
             null
+        }
+
+        installedVersionCode = detectedVersionCode
+
+        // После подтверждения установки Android приложение появляется в PackageManager.
+        // Сбрасываем URI загруженного APK, чтобы кнопка переключилась на «Открыть».
+        if (detectedVersionCode != null) {
+            pendingInstallUri = null
+            downloadMessage = ""
         }
     }
 
