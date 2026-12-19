@@ -3233,17 +3233,39 @@ fun AppDetailsScreen(
     }
 
     fun startApkDownload() {
-        if (app.apkUrl.isBlank()) return
+        val downloadUri = try {
+            Uri.parse(app.apkUrl.trim())
+        } catch (_: Exception) {
+            null
+        }
+
+        if (downloadUri == null ||
+            downloadUri.host.isNullOrBlank() ||
+            downloadUri.scheme !in listOf("https", "http")
+        ) {
+            downloadMessage = "Ссылка на APK отсутствует или некорректна. Попроси проверить публикацию приложения."
+            return
+        }
+
         try {
-            val request = DownloadManager.Request(Uri.parse(app.apkUrl))
+            val request = DownloadManager.Request(downloadUri)
                 .setTitle(app.name)
                 .setDescription("Загрузка приложения из GETORA PLAY")
                 .setMimeType("application/vnd.android.package-archive")
                 .setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
                 )
+                .setAllowedNetworkTypes(
+                    DownloadManager.Request.NETWORK_WIFI or
+                        DownloadManager.Request.NETWORK_MOBILE
+                )
                 .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
+                .setAllowedOverRoaming(true)
+                .addRequestHeader("User-Agent", "GETORA-PLAY Android")
+                .addRequestHeader(
+                    "Accept",
+                    "application/vnd.android.package-archive, application/octet-stream, */*"
+                )
                 .setDestinationInExternalFilesDir(
                     context,
                     Environment.DIRECTORY_DOWNLOADS,
@@ -3252,7 +3274,7 @@ fun AppDetailsScreen(
 
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             downloadProgress = 0
-            downloadMessage = "Подготавливаем загрузку…"
+            downloadMessage = "Подключаемся к серверу загрузки…"
             downloadId = manager.enqueue(request)
         } catch (error: Exception) {
             downloadMessage = "Не удалось начать загрузку: ${error.localizedMessage ?: "проверь ссылку на APK"}"
@@ -3299,8 +3321,20 @@ fun AppDetailsScreen(
                     downloadId = null
                     break
                 }
+                DownloadManager.STATUS_PENDING -> {
+                    downloadMessage = "Ожидаем подключения к серверу загрузки…"
+                }
                 DownloadManager.STATUS_PAUSED -> {
-                    downloadMessage = "Загрузка приостановлена. Проверь интернет."
+                    downloadMessage = when (reason) {
+                        DownloadManager.PAUSED_WAITING_FOR_NETWORK ->
+                            "Ожидаем подключение к интернету…"
+                        DownloadManager.PAUSED_WAITING_TO_RETRY ->
+                            "Сервер временно не отвечает. Android повторит попытку…"
+                        DownloadManager.PAUSED_QUEUED_FOR_WIFI ->
+                            "Загрузка ожидает подключения к Wi-Fi…"
+                        else ->
+                            "Загрузка приостановлена. Код состояния: $reason"
+                    }
                 }
                 else -> downloadMessage = "Загрузка приложения…"
             }
