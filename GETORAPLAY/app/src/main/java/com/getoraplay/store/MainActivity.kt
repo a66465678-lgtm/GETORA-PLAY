@@ -3082,7 +3082,10 @@ fun AppDetailsScreen(
 
         // После подтверждения установки Android приложение появляется в PackageManager.
         // Сбрасываем URI загруженного APK, чтобы кнопка переключилась на «Открыть».
-        if (detectedVersionCode != null) {
+        if (
+            detectedVersionCode != null &&
+            (app.latestVersionCode <= 0L || detectedVersionCode >= app.latestVersionCode)
+        ) {
             pendingInstallUri = null
             downloadMessage = ""
         }
