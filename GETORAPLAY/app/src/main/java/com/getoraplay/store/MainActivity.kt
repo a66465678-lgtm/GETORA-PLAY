@@ -961,7 +961,11 @@ fun StoreScreen(
             }
 
             page == "library" -> {
-                LibraryScreen(onBack = { page = "home" })
+                LibraryScreen(
+                    apps = apps,
+                    games = games,
+                    onBack = { page = "home" }
+                )
             }
 
             page == "developer" && user.email.equals(DEVELOPER_EMAIL, ignoreCase = true) -> {
@@ -1041,7 +1045,8 @@ fun StoreHomeScreen(
     onDeveloper: () -> Unit,
     isDeveloper: Boolean,
     onAccount: () -> Unit
-) {
+ ) {
+    val context = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f)
@@ -1114,21 +1119,19 @@ fun StoreHomeScreen(
                                             fontSize = 13.sp,
                                             modifier = Modifier.width(27.dp)
                                         )
-                                        StoreAppIcon(app, 58)
-                                        Spacer(Modifier.width(13.dp))
+                                        StoreAppIcon(app, 46)
+                                        Spacer(Modifier.width(11.dp))
                                         Column(Modifier.weight(1f)) {
+                                            Text(app.name, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            Spacer(Modifier.height(3.dp))
+                                            val installed = remember(app.packageName) {
+                                                isStorePackageInstalled(context, app.packageName)
+                                            }
                                             Text(
-                                                app.name,
-                                                color = MainText,
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(
-                                                app.description.ifBlank { app.packageName },
-                                                color = SecondaryText,
-                                                fontSize = 12.sp,
-                                                maxLines = 2
+                                                if (installed) "Установлено" else "Установить",
+                                                color = if (installed) Color(0xFF76D99A) else BrightPurple,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
                                             )
                                         }
                                         Icon(
@@ -1170,12 +1173,20 @@ fun StoreHomeScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text("${index + 1}", color = SecondaryText, fontSize = 13.sp, modifier = Modifier.width(27.dp))
-                                        StoreAppIcon(game, 58)
-                                        Spacer(Modifier.width(13.dp))
+                                        StoreAppIcon(game, 46)
+                                        Spacer(Modifier.width(11.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(game.name, color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(game.description.ifBlank { game.packageName }, color = SecondaryText, fontSize = 12.sp, maxLines = 2)
+                                            Text(game.name, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                            Spacer(Modifier.height(3.dp))
+                                            val installed = remember(game.packageName) {
+                                                isStorePackageInstalled(context, game.packageName)
+                                            }
+                                            Text(
+                                                if (installed) "Установлено" else "Установить",
+                                                color = if (installed) Color(0xFF76D99A) else BrightPurple,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
                                         }
                                         Icon(Icons.Default.ChevronRight, contentDescription = "Открыть игру", tint = SecondaryText)
                                     }
@@ -1195,6 +1206,16 @@ fun StoreHomeScreen(
             isDeveloper = isDeveloper,
             onAccount = onAccount
         )
+    }
+}
+
+private fun isStorePackageInstalled(context: Context, packageName: String): Boolean {
+    if (packageName.isBlank()) return false
+    return try {
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
+    } catch (_: Exception) {
+        false
     }
 }
 
@@ -1408,40 +1429,58 @@ fun NovyraIcon(size: Int) {
 // ----------------------------------------------------
 
 @Composable
-fun LibraryScreen(onBack: () -> Unit) {
+fun LibraryScreen(
+    apps: List<StoreApp>,
+    games: List<StoreApp>,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val installedItems = remember(apps, games) {
+        (apps + games)
+            .distinctBy { it.packageName }
+            .filter { isStorePackageInstalled(context, it.packageName) }
+            .sortedBy { it.name.lowercase() }
+    }
+
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp)
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
     ) {
         PageHeader("Библиотека", onBack)
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(18.dp))
 
-        Box(
-            Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Default.MenuBook,
-                    contentDescription = null,
-                    tint = Purple,
-                    modifier = Modifier.size(62.dp)
-                )
-
-                Spacer(Modifier.height(15.dp))
+        if (installedItems.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 100.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.MenuBook, contentDescription = null, tint = Purple, modifier = Modifier.size(54.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Пока пусто", color = MainText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(7.dp))
                 Text(
-                    "Твоя библиотека",
-                    color = MainText,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Здесь будут отображаться твои приложения и игры.",
+                    "Установленные приложения и игры появятся здесь.",
                     color = SecondaryText,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
+            }
+        } else {
+            Text("${installedItems.size} установлено", color = SecondaryText, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            installedItems.forEach { item ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StoreAppIcon(item, 46)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("Установлено", color = Color(0xFF76D99A), fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
