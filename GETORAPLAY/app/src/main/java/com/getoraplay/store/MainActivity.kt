@@ -3154,15 +3154,33 @@ fun AppDetailsScreen(
     }
 
     fun uninstallInstalledApp() {
+        val packageUri = Uri.fromParts("package", app.packageName, null)
+
         try {
-            val intent = Intent(
-                Intent.ACTION_DELETE,
-                Uri.parse("package:${app.packageName}")
-            )
-            context.startActivity(intent)
-            downloadMessage = ""
+            // Основной системный сценарий удаления приложения.
+            val uninstallIntent = Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
+                data = packageUri
+                putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            val intentToLaunch = if (
+                uninstallIntent.resolveActivity(context.packageManager) != null
+            ) {
+                uninstallIntent
+            } else {
+                // Совместимость с прошивками, где доступен только ACTION_DELETE.
+                Intent(Intent.ACTION_DELETE, packageUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+
+            context.startActivity(intentToLaunch)
+            downloadMessage =
+                "Открылось системное подтверждение Android. Подтверди удаление там."
         } catch (error: Exception) {
-            downloadMessage = "Не удалось открыть удаление: ${error.localizedMessage ?: "ошибка"}"
+            downloadMessage =
+                "Android не смог открыть удаление: ${error.localizedMessage ?: error.javaClass.simpleName}"
         }
     }
 
