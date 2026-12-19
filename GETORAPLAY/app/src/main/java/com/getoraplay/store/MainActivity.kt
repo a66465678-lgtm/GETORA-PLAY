@@ -3118,7 +3118,15 @@ fun AppDetailsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var downloadId by remember(app.packageName) { mutableStateOf<Long?>(null) }
+    val downloadPrefs = remember(app.packageName) {
+        context.getSharedPreferences("getora_downloads", Context.MODE_PRIVATE)
+    }
+    val savedDownloadKey = "download_id_${app.packageName}"
+    var downloadId by remember(app.packageName) {
+        mutableStateOf(
+            downloadPrefs.getLong(savedDownloadKey, -1L).takeIf { it >= 0L }
+        )
+    }
     var downloadProgress by remember(app.packageName) { mutableIntStateOf(0) }
     var downloadMessage by remember(app.packageName) { mutableStateOf("") }
     var pendingInstallUri by remember(app.packageName) { mutableStateOf<Uri?>(null) }
@@ -3149,6 +3157,7 @@ fun AppDetailsScreen(
             (app.latestVersionCode <= 0L || detectedVersionCode >= app.latestVersionCode)
         ) {
             pendingInstallUri = null
+            downloadPrefs.edit().remove(savedDownloadKey).apply()
             downloadMessage = ""
         }
     }
@@ -3275,7 +3284,9 @@ fun AppDetailsScreen(
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             downloadProgress = 0
             downloadMessage = "Подключаемся к серверу загрузки…"
-            downloadId = manager.enqueue(request)
+            val newDownloadId = manager.enqueue(request)
+            downloadPrefs.edit().putLong(savedDownloadKey, newDownloadId).apply()
+            downloadId = newDownloadId
         } catch (error: Exception) {
             downloadMessage = "Не удалось начать загрузку: ${error.localizedMessage ?: "проверь ссылку на APK"}"
         }
@@ -3290,6 +3301,7 @@ fun AppDetailsScreen(
             if (cursor == null || !cursor.moveToFirst()) {
                 cursor?.close()
                 downloadMessage = "Не удалось проверить состояние загрузки."
+                downloadPrefs.edit().remove(savedDownloadKey).apply()
                 downloadId = null
                 break
             }
@@ -3307,6 +3319,7 @@ fun AppDetailsScreen(
             when (status) {
                 DownloadManager.STATUS_SUCCESSFUL -> {
                     pendingInstallUri = manager.getUriForDownloadedFile(currentId)
+                    downloadPrefs.edit().remove(savedDownloadKey).apply()
                     downloadId = null
                     downloadProgress = 100
                     downloadMessage = if (pendingInstallUri != null) {
@@ -3318,6 +3331,7 @@ fun AppDetailsScreen(
                 }
                 DownloadManager.STATUS_FAILED -> {
                     downloadMessage = "Не удалось скачать APK. Код ошибки: $reason"
+                    downloadPrefs.edit().remove(savedDownloadKey).apply()
                     downloadId = null
                     break
                 }
