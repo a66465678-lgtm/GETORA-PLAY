@@ -1599,7 +1599,7 @@ fun DeveloperCabinetScreen(
     }
 
     if (showDeleteApp) {
-        DeleteAppScreen(onBack = { showDeleteApp = false })
+        DeleteAppScreen(user = user, onBack = { showDeleteApp = false })
         return
     }
 
@@ -1676,42 +1676,134 @@ fun DeveloperCabinetScreen(
 
 @Composable
 fun DeleteAppScreen(
+    user: FirebaseUser,
     onBack: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        PageHeader("Удалить приложение", onBack)
-        Spacer(Modifier.height(20.dp))
+    var selectedType by remember { mutableStateOf("app") }
+    var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var games by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf(false) }
+    var selectedForDelete by remember { mutableStateOf<StoreApp?>(null) }
+    var message by remember { mutableStateOf("") }
+    val db = remember { FirebaseFirestore.getInstance() }
 
-        Icon(
-            Icons.Default.DeleteOutline,
-            contentDescription = null,
-            tint = Color(0xFFFF7884),
-            modifier = Modifier.size(42.dp)
+    DisposableEffect(Unit) {
+        val appListener = db.collection("apps").whereEqualTo("isPublished", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) error = err.localizedMessage ?: "Ошибка загрузки приложений"
+                else apps = snap?.documents.orEmpty().mapNotNull { d ->
+                    val pkg = d.getString("packageName").orEmpty()
+                    val title = d.getString("name").orEmpty()
+                    if (pkg.isBlank() || title.isBlank()) null else StoreApp(
+                        packageName = pkg, name = title,
+                        description = d.getString("description").orEmpty(),
+                        iconUrl = d.getString("iconUrl").orEmpty(),
+                        apkUrl = d.getString("apkUrl").orEmpty(),
+                        latestVersionName = d.getString("latestVersionName").orEmpty(),
+                        latestVersionCode = d.getLong("latestVersionCode") ?: 0L,
+                        releaseNotes = d.getString("releaseNotes").orEmpty(),
+                        isPublished = true
+                    )
+                }.sortedBy { it.name.lowercase() }
+                loading = false
+            }
+        val gameListener = db.collection("games").whereEqualTo("isPublished", true)
+            .addSnapshotListener { snap, err ->
+                if (err != null) error = err.localizedMessage ?: "Ошибка загрузки игр"
+                else games = snap?.documents.orEmpty().mapNotNull { d ->
+                    val pkg = d.getString("packageName").orEmpty()
+                    val title = d.getString("name").orEmpty()
+                    if (pkg.isBlank() || title.isBlank()) null else StoreApp(
+                        packageName = pkg, name = title,
+                        description = d.getString("description").orEmpty(),
+                        iconUrl = d.getString("iconUrl").orEmpty(),
+                        apkUrl = d.getString("apkUrl").orEmpty(),
+                        latestVersionName = d.getString("latestVersionName").orEmpty(),
+                        latestVersionCode = d.getLong("latestVersionCode") ?: 0L,
+                        releaseNotes = d.getString("releaseNotes").orEmpty(),
+                        isPublished = true
+                    )
+                }.sortedBy { it.name.lowercase() }
+                loading = false
+            }
+        onDispose { appListener.remove(); gameListener.remove() }
+    }
+
+    val items = if (selectedType == "app") apps else games
+
+    if (selectedForDelete != null) {
+        val target = selectedForDelete!!
+        AlertDialog(
+            onDismissRequest = { if (!deleting) selectedForDelete = null },
+            title = { Text("Удалить публикацию?", color = MainText) },
+            text = { Text("«${target.name}» будет удалена из каталога GETORA PLAY и её релиз — из GitHub. Установленные копии на устройствах останутся.", color = SecondaryText) },
+            confirmButton = {
+                TextButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    message = ""
+                    deleteGetoraListing(user, selectedType, target.packageName) { ok, result ->
+                        deleting = false
+                        message = result
+                        if (ok) selectedForDelete = null
+                    }
+                }) { Text(if (deleting) "Удаляем…" else "Подтвердить", color = Color(0xFFFF7185)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { selectedForDelete = null }) {
+                    Text("Отмена", color = BrightPurple)
+                }
+            },
+            containerColor = SurfaceColor
         )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            "Удаление опубликованных приложений",
-            color = MainText,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "После подключения Firebase здесь появится список опубликованных приложений. Можно будет выбрать приложение и подтвердить его удаление из каталога и хранилища.",
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        PageHeader("Удалить публикацию", onBack)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("app" to "Приложения", "game" to "Игры").forEach { (type, label) ->
+                val active = selectedType == type
+                if (active) Button(onClick = { selectedType = type }, modifier = Modifier.weight(1f)) {
+                    Text(label)
+                } else OutlinedButton(onClick = { selectedType = type }, modifier = Modifier.weight(1f)) {
+                    Text(label)
+                }
+            }
+        }
         Spacer(Modifier.height(16.dp))
-        Text(
-            "Пока удаление не выполняется: сначала подключим Firestore и Firebase Storage, чтобы приложение не исчезло только с экрана, а действительно удалялось из каталога.",
-            color = Color(0xFFFFC46B),
-            fontSize = 13.sp
-        )
-        Spacer(Modifier.height(30.dp))
+        if (loading) {
+            CircularProgressIndicator(color = BrightPurple)
+        } else if (error.isNotBlank()) {
+            Text(error, color = Color(0xFFFF829A))
+        } else if (items.isEmpty()) {
+            Text(if (selectedType == "app") "Опубликованных приложений пока нет." else "Опубликованных игр пока нет.", color = SecondaryText)
+        } else {
+            items.forEach { item ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceColor),
+                    shape = RoundedCornerShape(15.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        StoreAppIcon(item, 48)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, color = MainText, fontWeight = FontWeight.SemiBold)
+                            Text(item.packageName, color = SecondaryText, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { selectedForDelete = item }) {
+                            Icon(Icons.Default.DeleteOutline, contentDescription = "Удалить", tint = Color(0xFFFF7185))
+                        }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(message, color = SecondaryText, fontSize = 13.sp)
+        }
     }
 }
 
@@ -1939,6 +2031,48 @@ fun UpdateAppScreen(
             fontSize = 13.sp
         )
         Spacer(Modifier.height(30.dp))
+    }
+}
+
+
+private fun deleteGetoraListing(
+    user: FirebaseUser,
+    listingType: String,
+    packageName: String,
+    onResult: (Boolean, String) -> Unit
+) {
+    val handler = Handler(Looper.getMainLooper())
+    user.getIdToken(false).addOnSuccessListener { tokenResult ->
+        val token = tokenResult.token
+        if (token.isNullOrBlank()) {
+            onResult(false, "Не удалось получить токен авторизации.")
+            return@addOnSuccessListener
+        }
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL("https://getora-play-api.onrender.com/listings/$listingType/$packageName")
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "DELETE"
+                    connectTimeout = 30000
+                    readTimeout = 120000
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                handler.post {
+                    if (code in 200..299) onResult(true, "Публикация успешно удалена.")
+                    else onResult(false, "Сервер отклонил удаление ($code): $body")
+                }
+            } catch (e: Exception) {
+                handler.post { onResult(false, "Ошибка удаления: ${e.localizedMessage ?: "неизвестная ошибка"}") }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }.addOnFailureListener { e ->
+        onResult(false, "Ошибка авторизации: ${e.localizedMessage ?: "неизвестная ошибка"}")
     }
 }
 
