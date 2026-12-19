@@ -876,11 +876,14 @@ fun StoreScreen(
     var apps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
     var loadingApps by remember { mutableStateOf(true) }
     var appsError by remember { mutableStateOf("") }
+    var games by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var loadingGames by remember { mutableStateOf(true) }
+    var gamesError by remember { mutableStateOf("") }
 
     val db = remember { FirebaseFirestore.getInstance() }
 
     DisposableEffect(user.uid) {
-        val registration = db.collection("apps")
+        val appsRegistration = db.collection("apps")
             .whereEqualTo("isPublished", true)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -891,27 +894,51 @@ fun StoreScreen(
                     apps = snapshot?.documents.orEmpty().mapNotNull { doc ->
                         val packageName = doc.getString("packageName").orEmpty()
                         val name = doc.getString("name").orEmpty()
-                        if (packageName.isBlank() || name.isBlank()) {
-                            null
-                        } else {
-                            StoreApp(
-                                packageName = packageName,
-                                name = name,
-                                description = doc.getString("description").orEmpty(),
-                                iconUrl = doc.getString("iconUrl").orEmpty(),
-                                apkUrl = doc.getString("apkUrl").orEmpty(),
-                                latestVersionName = doc.getString("latestVersionName").orEmpty(),
-                                latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
-                                releaseNotes = doc.getString("releaseNotes").orEmpty(),
-                                isPublished = doc.getBoolean("isPublished") ?: false
-                            )
-                        }
+                        if (packageName.isBlank() || name.isBlank()) null else StoreApp(
+                            packageName = packageName, name = name,
+                            description = doc.getString("description").orEmpty(),
+                            iconUrl = doc.getString("iconUrl").orEmpty(),
+                            apkUrl = doc.getString("apkUrl").orEmpty(),
+                            latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                            latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                            releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                            isPublished = doc.getBoolean("isPublished") ?: false
+                        )
                     }.sortedBy { it.name.lowercase() }
                     loadingApps = false
                 }
             }
 
-        onDispose { registration.remove() }
+        val gamesRegistration = db.collection("games")
+            .whereEqualTo("isPublished", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    gamesError = error.localizedMessage ?: "Не удалось загрузить каталог игр."
+                    loadingGames = false
+                } else {
+                    gamesError = ""
+                    games = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                        val packageName = doc.getString("packageName").orEmpty()
+                        val name = doc.getString("name").orEmpty()
+                        if (packageName.isBlank() || name.isBlank()) null else StoreApp(
+                            packageName = packageName, name = name,
+                            description = doc.getString("description").orEmpty(),
+                            iconUrl = doc.getString("iconUrl").orEmpty(),
+                            apkUrl = doc.getString("apkUrl").orEmpty(),
+                            latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                            latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                            releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                            isPublished = doc.getBoolean("isPublished") ?: false
+                        )
+                    }.sortedBy { it.name.lowercase() }
+                    loadingGames = false
+                }
+            }
+
+        onDispose {
+            appsRegistration.remove()
+            gamesRegistration.remove()
+        }
     }
 
     BackHandler(enabled = selectedApp != null || page != "home") {
@@ -957,6 +984,9 @@ fun StoreScreen(
                     apps = apps,
                     loadingApps = loadingApps,
                     appsError = appsError,
+                    games = games,
+                    loadingGames = loadingGames,
+                    gamesError = gamesError,
                     onAppClick = { selectedApp = it },
                     profile = profile,
                     onLibrary = { page = "library" },
@@ -1002,6 +1032,9 @@ fun StoreHomeScreen(
     apps: List<StoreApp>,
     loadingApps: Boolean,
     appsError: String,
+    games: List<StoreApp>,
+    loadingGames: Boolean,
+    gamesError: String,
     onAppClick: (StoreApp) -> Unit,
     profile: UserProfile,
     onLibrary: () -> Unit,
@@ -1110,7 +1143,47 @@ fun StoreHomeScreen(
                     }
                 }
 
-                1 -> EmptyState("Пока нет опубликованных игр")
+                1 -> {
+                    when {
+                        loadingGames -> {
+                            Box(Modifier.fillMaxWidth().padding(top = 65.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = BrightPurple)
+                            }
+                        }
+                        gamesError.isNotBlank() -> EmptyState("Ошибка загрузки игр: $gamesError")
+                        else -> {
+                            val filteredGames = games.filter { game ->
+                                searchText.isBlank() ||
+                                    game.name.contains(searchText, ignoreCase = true) ||
+                                    game.description.contains(searchText, ignoreCase = true) ||
+                                    game.packageName.contains(searchText, ignoreCase = true)
+                            }
+                            if (filteredGames.isEmpty()) {
+                                EmptyState(if (searchText.isBlank()) "Пока нет опубликованных игр" else "Ничего не найдено")
+                            } else {
+                                Text("${filteredGames.size} игр", color = SecondaryText, fontSize = 13.sp)
+                                Spacer(Modifier.height(10.dp))
+                                filteredGames.forEachIndexed { index, game ->
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                            .clickable { onAppClick(game) }.padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${index + 1}", color = SecondaryText, fontSize = 13.sp, modifier = Modifier.width(27.dp))
+                                        StoreAppIcon(game, 58)
+                                        Spacer(Modifier.width(13.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(game.name, color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(game.description.ifBlank { game.packageName }, color = SecondaryText, fontSize = 12.sp, maxLines = 2)
+                                        }
+                                        Icon(Icons.Default.ChevronRight, contentDescription = "Открыть игру", tint = SecondaryText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1882,6 +1955,7 @@ private fun publishAppToServer(
     versionName: String,
     versionCode: Int,
     releaseNotes: String,
+    listingType: String,
     onResult: (Boolean, String) -> Unit
 ) {
     val mainHandler = Handler(Looper.getMainLooper())
@@ -1974,6 +2048,7 @@ private fun publishAppToServer(
                         writeField(output, "latestVersionName", versionName)
                         writeField(output, "latestVersionCode", versionCode.toString())
                         writeField(output, "releaseNotes", releaseNotes)
+                        writeField(output, "listingType", listingType)
 
                         writeFile(
                             output,
@@ -2006,7 +2081,7 @@ private fun publishAppToServer(
 
                     if (statusCode in 200..299) {
                         mainHandler.post {
-                            onResult(true, "Приложение успешно опубликовано в GETORA PLAY.")
+                            onResult(true, if (listingType == "game") "Игра успешно опубликована в GETORA PLAY." else "Приложение успешно опубликовано в GETORA PLAY.")
                         }
                     } else {
                         mainHandler.post {
@@ -2033,6 +2108,7 @@ fun AddAppScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var listingType by remember { mutableStateOf("app") }
     var appName by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -2067,10 +2143,33 @@ fun AddAppScreen(
             .padding(horizontal = 20.dp)
     ) {
         PageHeader("Добавить приложение", onBack)
+        Spacer(Modifier.height(16.dp))
+
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(SurfaceColor).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            listOf("Приложения" to "app", "Игры" to "game").forEach { (label, type) ->
+                val selected = listingType == type
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                        .background(if (selected) Purple else Color.Transparent)
+                        .clickable(enabled = !publishing && !published) {
+                            listingType = type
+                            message = ""
+                            messageIsError = false
+                        }.padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(20.dp))
 
         Text(
-            "Информация о приложении",
+            if (listingType == "game") "Информация об игре" else "Информация о приложении",
             color = MainText,
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold
@@ -2081,7 +2180,7 @@ fun AddAppScreen(
             value = appName,
             onValueChange = { appName = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Название приложения") },
+            label = { Text(if (listingType == "game") "Название игры" else "Название приложения") },
             singleLine = true,
             shape = RoundedCornerShape(13.dp)
         )
@@ -2102,7 +2201,7 @@ fun AddAppScreen(
             value = description,
             onValueChange = { description = it; message = "" },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Описание приложения") },
+            label = { Text(if (listingType == "game") "Описание игры" else "Описание приложения") },
             minLines = 3,
             shape = RoundedCornerShape(13.dp)
         )
@@ -2189,7 +2288,7 @@ fun AddAppScreen(
         }
         Spacer(Modifier.height(7.dp))
         Text(
-            apkUri?.lastPathSegment ?: "Выбери APK приложения для публикации",
+            apkUri?.lastPathSegment ?: if (listingType == "game") "Выбери APK-файл игры для публикации" else "Выбери APK приложения для публикации",
             color = SecondaryText,
             fontSize = 12.sp
         )
@@ -2242,7 +2341,8 @@ fun AddAppScreen(
                             description = description.trim(),
                             versionName = versionName.trim(),
                             versionCode = parsedVersionCode,
-                            releaseNotes = releaseNotes.trim()
+                            releaseNotes = releaseNotes.trim(),
+                            listingType = listingType
                         ) { success, resultMessage ->
                             publishing = false
                             published = success
@@ -2271,7 +2371,7 @@ fun AddAppScreen(
             } else {
                 Icon(Icons.Default.Publish, contentDescription = null)
                 Spacer(Modifier.width(9.dp))
-                Text("ОПУБЛИКОВАТЬ ПРИЛОЖЕНИЕ")
+                Text(if (listingType == "game") "ОПУБЛИКОВАТЬ ИГРУ" else "ОПУБЛИКОВАТЬ ПРИЛОЖЕНИЕ")
             }
             }
         }
