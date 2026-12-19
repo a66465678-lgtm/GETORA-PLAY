@@ -3154,33 +3154,29 @@ fun AppDetailsScreen(
     }
 
     fun uninstallInstalledApp() {
-        val packageUri = Uri.fromParts("package", app.packageName, null)
+        val packageUri = Uri.parse("package:${app.packageName}")
 
         try {
-            // Основной системный сценарий удаления приложения.
-            val uninstallIntent = Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
-                data = packageUri
-                putExtra(Intent.EXTRA_RETURN_RESULT, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-
-            val intentToLaunch = if (
-                uninstallIntent.resolveActivity(context.packageManager) != null
-            ) {
-                uninstallIntent
-            } else {
-                // Совместимость с прошивками, где доступен только ACTION_DELETE.
-                Intent(Intent.ACTION_DELETE, packageUri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Не проверяем resolveActivity: ограничения видимости пакетов
+            // могут ошибочно сообщить, что системный установщик недоступен.
+            context.startActivity(
+                Intent(Intent.ACTION_DELETE).apply {
+                    data = packageUri
                 }
+            )
+            downloadMessage = "Подтверди удаление в системном окне Android."
+        } catch (firstError: Exception) {
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_UNINSTALL_PACKAGE).apply {
+                        data = packageUri
+                    }
+                )
+                downloadMessage = "Подтверди удаление в системном окне Android."
+            } catch (secondError: Exception) {
+                downloadMessage =
+                    "Не удалось открыть удаление: ${secondError.localizedMessage ?: secondError.javaClass.simpleName}"
             }
-
-            context.startActivity(intentToLaunch)
-            downloadMessage =
-                "Открылось системное подтверждение Android. Подтверди удаление там."
-        } catch (error: Exception) {
-            downloadMessage =
-                "Android не смог открыть удаление: ${error.localizedMessage ?: error.javaClass.simpleName}"
         }
     }
 
