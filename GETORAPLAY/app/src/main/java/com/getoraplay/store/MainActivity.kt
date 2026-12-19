@@ -1416,7 +1416,7 @@ fun StoreTab(
 @Composable
 fun NovyraIcon(size: Int) {
     Image(
-        painter = painterResource(R.drawable.novyra_icon),
+        painter = painterResource(com.getoraplay.store.R.drawable.novyra_icon),
         contentDescription = "Логотип NOVYRA",
         modifier = Modifier.size(size.dp)
             .clip(RoundedCornerShape((size * 0.25f).dp)),
