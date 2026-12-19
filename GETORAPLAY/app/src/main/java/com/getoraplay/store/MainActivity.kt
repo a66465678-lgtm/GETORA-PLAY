@@ -1847,232 +1847,250 @@ fun DeleteAppScreen(
 }
 
 @Composable
-fun UpdateAppScreen(
-    onBack: () -> Unit
-) {
+fun UpdateAppScreen(onBack: () -> Unit) {
+    var selectedType by remember { mutableStateOf("app") }
     var publishedApps by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
+    var publishedGames by remember { mutableStateOf<List<StoreApp>>(emptyList()) }
     var loadingApps by remember { mutableStateOf(true) }
+    var loadingGames by remember { mutableStateOf(true) }
     var appsError by remember { mutableStateOf("") }
+    var gamesError by remember { mutableStateOf("") }
     var selectedApp by remember { mutableStateOf<StoreApp?>(null) }
     var expanded by remember { mutableStateOf(false) }
+    var packageName by remember { mutableStateOf("") }
+    var appName by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
     var versionName by remember { mutableStateOf("") }
     var versionCode by remember { mutableStateOf("") }
     var releaseNotes by remember { mutableStateOf("") }
     var apkUri by remember { mutableStateOf<Uri?>(null) }
-
+    var publishing by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val db = remember { FirebaseFirestore.getInstance() }
 
     DisposableEffect(Unit) {
-        val registration = db.collection("apps")
-            .whereEqualTo("isPublished", true)
+        val appsRegistration = db.collection("apps").whereEqualTo("isPublished", true)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    appsError = error.localizedMessage ?: "Не удалось загрузить список приложений."
+                    appsError = error.localizedMessage ?: "Не удалось загрузить приложения."
                     loadingApps = false
                 } else {
                     appsError = ""
                     publishedApps = snapshot?.documents.orEmpty().mapNotNull { doc ->
-                        val packageName = doc.getString("packageName").orEmpty()
-                        val name = doc.getString("name").orEmpty()
-                        if (packageName.isBlank() || name.isBlank()) {
-                            null
-                        } else {
-                            StoreApp(
-                                packageName = packageName,
-                                name = name,
-                                description = doc.getString("description").orEmpty(),
-                                iconUrl = doc.getString("iconUrl").orEmpty(),
-                                apkUrl = doc.getString("apkUrl").orEmpty(),
-                                latestVersionName = doc.getString("latestVersionName").orEmpty(),
-                                latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
-                                releaseNotes = doc.getString("releaseNotes").orEmpty(),
-                                isPublished = doc.getBoolean("isPublished") ?: false
-                            )
-                        }
+                        val pkg = doc.getString("packageName").orEmpty()
+                        val title = doc.getString("name").orEmpty()
+                        if (pkg.isBlank() || title.isBlank()) null else StoreApp(
+                            packageName = pkg, name = title,
+                            description = doc.getString("description").orEmpty(),
+                            iconUrl = doc.getString("iconUrl").orEmpty(),
+                            apkUrl = doc.getString("apkUrl").orEmpty(),
+                            latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                            latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                            releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                            isPublished = true
+                        )
                     }.sortedBy { it.name.lowercase() }
-
-                    if (selectedApp != null) {
-                        selectedApp = publishedApps.firstOrNull {
-                            it.packageName == selectedApp?.packageName
-                        }
-                    }
                     loadingApps = false
                 }
             }
-
-        onDispose { registration.remove() }
-    }
-
-    LaunchedEffect(selectedApp?.packageName, selectedApp?.latestVersionCode) {
-        val app = selectedApp
-        if (app != null) {
-            versionName = ""
-            versionCode = (app.latestVersionCode + 1L).toString()
-            releaseNotes = ""
-            apkUri = null
-        }
-    }
-
-    val apkPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> apkUri = uri }
-
-    Column(
-        Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        PageHeader("Обновить приложение", onBack)
-        Spacer(Modifier.height(20.dp))
-
-        Text(
-            "Выбери опубликованное приложение, для которого выпускаешь новую версию.",
-            color = SecondaryText,
-            fontSize = 14.sp
-        )
-        Spacer(Modifier.height(14.dp))
-
-        when {
-            loadingApps -> {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = Purple, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Загружаем приложения...", color = SecondaryText, fontSize = 13.sp)
+        val gamesRegistration = db.collection("games").whereEqualTo("isPublished", true)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    gamesError = error.localizedMessage ?: "Не удалось загрузить игры."
+                    loadingGames = false
+                } else {
+                    gamesError = ""
+                    publishedGames = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                        val pkg = doc.getString("packageName").orEmpty()
+                        val title = doc.getString("name").orEmpty()
+                        if (pkg.isBlank() || title.isBlank()) null else StoreApp(
+                            packageName = pkg, name = title,
+                            description = doc.getString("description").orEmpty(),
+                            iconUrl = doc.getString("iconUrl").orEmpty(),
+                            apkUrl = doc.getString("apkUrl").orEmpty(),
+                            latestVersionName = doc.getString("latestVersionName").orEmpty(),
+                            latestVersionCode = doc.getLong("latestVersionCode") ?: 0L,
+                            releaseNotes = doc.getString("releaseNotes").orEmpty(),
+                            isPublished = true
+                        )
+                    }.sortedBy { it.name.lowercase() }
+                    loadingGames = false
                 }
             }
-            appsError.isNotBlank() -> {
-                Text(appsError, color = Color(0xFFFF829A), fontSize = 13.sp)
-            }
-            publishedApps.isEmpty() -> {
-                Text(
-                    "Пока нет опубликованных приложений. Сначала добавь и успешно опубликуй приложение — оно автоматически появится здесь.",
-                    color = SecondaryText,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            }
-            else -> {
-                Box {
-                    OutlinedButton(
-                        onClick = { expanded = true },
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(13.dp)
-                    ) {
-                        Icon(Icons.Default.Android, contentDescription = null)
-                        Spacer(Modifier.width(9.dp))
-                        Text(
-                            selectedApp?.name ?: "Выбери приложение",
-                            maxLines = 1
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                    }
+        onDispose { appsRegistration.remove(); gamesRegistration.remove() }
+    }
 
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false }
-                    ) {
-                        publishedApps.forEach { app ->
-                            DropdownMenuItem(
-                                text = { Text(app.name) },
-                                onClick = {
-                                    selectedApp = app
-                                    expanded = false
-                                }
-                            )
-                        }
+    val publishedItems = if (selectedType == "app") publishedApps else publishedGames
+    val isLoading = if (selectedType == "app") loadingApps else loadingGames
+    val loadError = if (selectedType == "app") appsError else gamesError
+    val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        apkUri = uri
+        if (uri != null) try {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) { }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        PageHeader("Обновить приложение", onBack)
+        Spacer(Modifier.height(18.dp))
+        Text("Выбери опубликованную запись. Приложения и игры загружаются из своих каталогов.", color = SecondaryText, fontSize = 13.sp, lineHeight = 19.sp)
+        Spacer(Modifier.height(15.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("app" to "Приложения", "game" to "Игры").forEach { (type, label) ->
+                val changeType = {
+                    selectedType = type
+                    selectedApp = null
+                    packageName = ""; appName = ""; description = ""
+                    versionName = ""; versionCode = ""; releaseNotes = ""; apkUri = null; message = ""
+                }
+                if (selectedType == type) {
+                    Button(onClick = changeType, modifier = Modifier.weight(1f)) { Text(label) }
+                } else {
+                    OutlinedButton(onClick = changeType, modifier = Modifier.weight(1f)) { Text(label) }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        when {
+            isLoading -> Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Purple, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Загружаем каталог…", color = SecondaryText, fontSize = 13.sp)
+            }
+            loadError.isNotBlank() -> Text(loadError, color = Color(0xFFFF829A), fontSize = 13.sp)
+            publishedItems.isEmpty() -> Text(if (selectedType == "app") "Опубликованных приложений пока нет." else "Опубликованных игр пока нет.", color = SecondaryText, fontSize = 13.sp)
+            else -> Box {
+                OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(13.dp)) {
+                    Icon(Icons.Default.Android, contentDescription = null)
+                    Spacer(Modifier.width(9.dp))
+                    Text(selectedApp?.name ?: if (selectedType == "app") "Выбери приложение" else "Выбери игру", maxLines = 1)
+                    Spacer(Modifier.weight(1f))
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    publishedItems.forEach { item ->
+                        DropdownMenuItem(
+                            text = { Column { Text(item.name); Text(item.packageName, color = SecondaryText, fontSize = 10.sp) } },
+                            onClick = {
+                                selectedApp = item
+                                packageName = item.packageName
+                                appName = item.name
+                                description = item.description
+                                versionName = ""
+                                versionCode = (item.latestVersionCode + 1L).toString()
+                                releaseNotes = ""; apkUri = null; message = ""; expanded = false
+                            }
+                        )
                     }
                 }
             }
         }
 
         if (selectedApp != null) {
+            Spacer(Modifier.height(18.dp))
+            Text("Данные публикации", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
-            Text(
-                "Package Name: ${selectedApp!!.packageName}",
-                color = SecondaryText,
-                fontSize = 12.sp
-            )
+            OutlinedTextField(value = appName, onValueChange = { appName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Название приложения или игры") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = packageName, onValueChange = { packageName = it.trim() }, modifier = Modifier.fillMaxWidth(), label = { Text("Имя пакета (packageName)") }, placeholder = { Text("например, com.example.myapp") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            Spacer(Modifier.height(6.dp))
+            Text("Имя пакета в APK должно совпадать с этим значением, иначе Android не распознает установленное приложение как эту запись.", color = SecondaryText, fontSize = 11.sp, lineHeight = 16.sp)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Описание") }, minLines = 2, shape = RoundedCornerShape(13.dp))
+
+            Spacer(Modifier.height(18.dp))
+            Text("Новая версия", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = versionName, onValueChange = { versionName = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Название версии") }, placeholder = { Text("Например, 1.0.1") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = versionCode, onValueChange = { versionCode = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Новый versionCode") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = releaseNotes, onValueChange = { releaseNotes = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Что нового в обновлении") }, minLines = 3, shape = RoundedCornerShape(13.dp))
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(13.dp)) {
+                Icon(Icons.Default.UploadFile, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (apkUri == null) "Выбрать новый APK" else "Новый APK выбран")
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(apkUri?.lastPathSegment ?: "Выбери APK с новой версией", color = SecondaryText, fontSize = 12.sp)
+
+            Spacer(Modifier.height(18.dp))
+            Button(
+                onClick = {
+                    val current = selectedApp
+                    val parsedVersionCode = versionCode.toIntOrNull()
+                    message = ""
+                    when {
+                        current == null -> { message = "Сначала выбери запись из каталога."; messageIsError = true }
+                        appName.isBlank() -> { message = "Укажи название приложения или игры."; messageIsError = true }
+                        !packageName.matches(Regex("[A-Za-z0-9_.-]+")) -> { message = "Проверь имя пакета: латинские буквы, цифры, точка, дефис или подчёркивание."; messageIsError = true }
+                        versionName.isBlank() -> { message = "Укажи название новой версии."; messageIsError = true }
+                        parsedVersionCode == null || parsedVersionCode.toLong() <= current.latestVersionCode -> { message = "Новый versionCode должен быть больше текущего (${current.latestVersionCode})."; messageIsError = true }
+                        apkUri == null -> { message = "Сначала выбери APK-файл."; messageIsError = true }
+                        else -> {
+                            val signedInUser = FirebaseAuth.getInstance().currentUser
+                            if (signedInUser == null) {
+                                message = "Сессия аккаунта истекла. Войди снова."
+                                messageIsError = true
+                            } else {
+                                publishing = true
+                                message = "Отправляем APK на сервер. Не закрывай экран…"
+                                messageIsError = false
+                                publishAppToServer(
+                                    context = context,
+                                    user = signedInUser,
+                                    apkUri = apkUri!!,
+                                    iconUri = null,
+                                    packageName = packageName.trim(),
+                                    appName = appName.trim(),
+                                    description = description.trim(),
+                                    versionName = versionName.trim(),
+                                    versionCode = parsedVersionCode,
+                                    releaseNotes = releaseNotes.trim(),
+                                    listingType = selectedType,
+                                    onResult = { success, resultMessage ->
+                                        publishing = false
+                                        message = resultMessage
+                                        messageIsError = !success
+                                        if (success) {
+                                            selectedApp = null
+                                            packageName = ""; appName = ""; description = ""
+                                            versionName = ""; versionCode = ""; releaseNotes = ""; apkUri = null
+                                        }
+                                    },
+                                    previousPackageName = current.packageName,
+                                    iconUrl = current.iconUrl
+                                )
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                enabled = !publishing,
+                colors = ButtonDefaults.buttonColors(containerColor = Purple),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                if (publishing) {
+                    CircularProgressIndicator(Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Обновляем…")
+                } else {
+                    Icon(Icons.Default.SystemUpdateAlt, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Опубликовать обновление")
+                }
+            }
         }
-
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "Новая версия",
-            color = MainText,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = versionName,
-            onValueChange = { versionName = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Название версии") },
-            placeholder = { Text("Например, 1.0.1") },
-            singleLine = true,
-            enabled = selectedApp != null,
-            shape = RoundedCornerShape(13.dp)
-        )
-        Spacer(Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = versionCode,
-            onValueChange = { value -> versionCode = value.filter { it.isDigit() } },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Новый versionCode") },
-            singleLine = true,
-            enabled = selectedApp != null,
-            shape = RoundedCornerShape(13.dp)
-        )
-        Spacer(Modifier.height(10.dp))
-
-        OutlinedTextField(
-            value = releaseNotes,
-            onValueChange = { releaseNotes = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Что нового в обновлении") },
-            minLines = 3,
-            enabled = selectedApp != null,
-            shape = RoundedCornerShape(13.dp)
-        )
-
-        Spacer(Modifier.height(20.dp))
-        OutlinedButton(
-            onClick = {
-                apkPicker.launch(
-                    arrayOf("application/vnd.android.package-archive", "application/octet-stream")
-                )
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            enabled = selectedApp != null,
-            shape = RoundedCornerShape(13.dp)
-        ) {
-            Icon(Icons.Default.UploadFile, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (apkUri == null) "Выбрать новый APK" else "Новый APK выбран")
+        if (message.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(message, color = if (messageIsError) Color(0xFFFF829A) else Color(0xFF76D99A), fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Spacer(Modifier.height(7.dp))
-        Text(
-            apkUri?.lastPathSegment ?: "Выбери APK с новой версией приложения",
-            color = SecondaryText,
-            fontSize = 12.sp
-        )
-
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "В списке отображаются только приложения, успешно опубликованные в каталоге GETORA PLAY. Новые приложения появятся здесь автоматически после публикации.",
-            color = SecondaryText,
-            fontSize = 13.sp
-        )
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(28.dp))
     }
 }
-
 
 private fun deleteGetoraListing(
     user: FirebaseUser,
@@ -2129,7 +2147,9 @@ private fun publishAppToServer(
     versionCode: Int,
     releaseNotes: String,
     listingType: String,
-    onResult: (Boolean, String) -> Unit
+    onResult: (Boolean, String) -> Unit,
+    previousPackageName: String? = null,
+    iconUrl: String = ""
 ) {
     val mainHandler = Handler(Looper.getMainLooper())
 
@@ -2217,7 +2237,10 @@ private fun publishAppToServer(
                         writeField(output, "packageName", packageName)
                         writeField(output, "name", appName)
                         writeField(output, "description", description)
-                        writeField(output, "iconUrl", "")
+                        writeField(output, "iconUrl", iconUrl)
+                        if (!previousPackageName.isNullOrBlank()) {
+                            writeField(output, "previousPackageName", previousPackageName)
+                        }
                         writeField(output, "latestVersionName", versionName)
                         writeField(output, "latestVersionCode", versionCode.toString())
                         writeField(output, "releaseNotes", releaseNotes)
